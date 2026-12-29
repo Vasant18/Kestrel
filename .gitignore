@@ -1,0 +1,9 @@
+/bin/
+/dist/
+/kestrel
+*.db
+*.db-shm
+*.db-wal
+go.work
+go.work.sum
+.DS_Store
