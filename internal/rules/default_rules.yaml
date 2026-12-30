@@ -1,0 +1,45 @@
+static_rules:
+  - id: TOXIC-001
+    severity: CRITICAL
+    title: "Internet-exposed root container with Critical CVE"
+    conditions:
+      internet_exposed: true
+      is_root: true
+      min_cve_severity: CRITICAL
+
+  - id: TOXIC-002
+    severity: CRITICAL
+    title: "Internet-exposed container mounting sensitive host path"
+    conditions:
+      internet_exposed: true
+      sensitive_mount: true
+
+  - id: TOXIC-003
+    severity: HIGH
+    title: "Exposed container with hardcoded secret in environment"
+    conditions:
+      internet_exposed: true
+      has_secret: true
+
+  - id: TOXIC-004
+    severity: CRITICAL
+    title: "Internet-exposed privileged container"
+    conditions:
+      internet_exposed: true
+      privileged: true
+
+runtime_rules:
+  - id: RT-001
+    severity: HIGH
+    title: "Shell started inside container"
+    match_binaries: ["sh", "bash", "dash", "zsh", "ash", "busybox"]
+
+  - id: RT-002
+    severity: HIGH
+    title: "Network reconnaissance or download tool executed"
+    match_binaries: ["curl", "wget", "nc", "ncat", "nmap", "socat"]
+
+  - id: RT-003
+    severity: CRITICAL
+    title: "Package manager executed at runtime (container drift)"
+    match_binaries: ["apt", "apt-get", "apk", "yum", "dnf", "pip", "pip3"]
