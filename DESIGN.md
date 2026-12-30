@@ -84,7 +84,7 @@ is saved to SQLite by each scan. Runtime alerts are appended to the same file.
 
 | Part | Status |
 |---|---|
-| Models, command line, test lab | planned |
+| Models, command line, test lab | done |
 | Docker and Trivy collectors | done |
 | Graph, rules, storage | done |
 | Terminal, JSON, SARIF and webhook output | done |

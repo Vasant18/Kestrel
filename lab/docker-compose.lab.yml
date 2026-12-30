@@ -1,0 +1,28 @@
+# Deliberately weak containers for testing Kestrel. Run them with lab/lab.sh,
+# which keeps them inside Docker-in-Docker; do not start this file directly on a
+# machine that is on a network you care about.
+name: kestrel-lab
+
+services:
+  safe-app:
+    image: alpine:latest
+    container_name: safe-app
+    user: "10001:10001"
+    command: ["sleep", "infinity"]
+
+  vuln-web:
+    image: nginx:1.18
+    container_name: vuln-web
+    ports:
+      - "8081:80"
+
+  escape-risk:
+    image: nginx:1.18
+    container_name: escape-risk
+    ports:
+      - "8082:80"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      # AWS's documented example value, not a real key.
+      AWS_SECRET_ACCESS_KEY: AKIAIOSFODNN7EXAMPLE
