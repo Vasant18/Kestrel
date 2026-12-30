@@ -1,0 +1,50 @@
+{
+  "SchemaVersion": 2,
+  "ArtifactName": "nginx:1.18",
+  "ArtifactType": "container_image",
+  "Metadata": { "OS": { "Family": "debian", "Name": "10.9", "EOSL": true } },
+  "Results": [
+    {
+      "Target": "nginx:1.18 (debian 10.9)",
+      "Class": "os-pkgs",
+      "Type": "debian",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2021-3711",
+          "PkgName": "libssl1.1",
+          "InstalledVersion": "1.1.1d-0+deb10u6",
+          "FixedVersion": "1.1.1d-0+deb10u7",
+          "Title": "openssl: SM2 Decryption Buffer Overflow",
+          "Severity": "CRITICAL"
+        },
+        {
+          "VulnerabilityID": "CVE-2021-3711",
+          "PkgName": "openssl",
+          "InstalledVersion": "1.1.1d-0+deb10u6",
+          "FixedVersion": "1.1.1d-0+deb10u7",
+          "Title": "openssl: SM2 Decryption Buffer Overflow",
+          "Severity": "CRITICAL"
+        },
+        {
+          "VulnerabilityID": "CVE-2021-3711",
+          "PkgName": "openssl",
+          "InstalledVersion": "1.1.1d-0+deb10u6",
+          "Severity": "CRITICAL"
+        },
+        {
+          "VulnerabilityID": "CVE-2011-3374",
+          "PkgName": "apt",
+          "InstalledVersion": "1.8.2.3",
+          "Title": "It was found that apt-key does not correctly validate gpg keys",
+          "Severity": "LOW"
+        },
+        {
+          "VulnerabilityID": "TEMP-0841856-B18BAF",
+          "PkgName": "bash",
+          "InstalledVersion": "5.0-4",
+          "Severity": "NEGLIGIBLE"
+        }
+      ]
+    }
+  ]
+}

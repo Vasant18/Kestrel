@@ -1,0 +1,9 @@
+{
+  "SchemaVersion": 2,
+  "ArtifactName": "alpine:latest",
+  "ArtifactType": "container_image",
+  "Metadata": { "OS": { "Family": "alpine", "Name": "3.22.0" } },
+  "Results": [
+    { "Target": "alpine:latest (alpine 3.22.0)", "Class": "os-pkgs", "Type": "alpine" }
+  ]
+}
