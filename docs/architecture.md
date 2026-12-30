@@ -11,15 +11,17 @@ cloud.
 | `internal/model` | Shared types, node and edge types, property registry, ids | nothing |
 | `internal/sanitize` | Clean untrusted text before output | nothing |
 | `internal/classify` | Recognise secrets and personal data in a name or a sample | nothing |
+| `internal/workload` | Facts judged the same way for a container and a workload: sensitive mounts, root, privileges, secrets in variables | model, classify |
+| `internal/datascan` | Look for personal data and secrets in a sample of the objects of one store | model, classify |
 | `internal/fetch` | Bounded HTTPS client with an operation gate, retries, and a grouped list of what could not be read | nothing |
-| `internal/dockerapi` | Read-only Docker client over the Unix socket | nothing |
-| `internal/aws`, `internal/azure`, `internal/gcp`, `internal/kube` | One provider each: sign-in, client, collector, access evaluation, audit events | model, classify, fetch |
-| `internal/collector` | Docker, Trivy (images, machines, code) | model, classify, dockerapi |
+| `internal/dockerapi` | Read-only Docker client over the Unix socket | sanitize |
+| `internal/aws`, `internal/azure`, `internal/gcp`, `internal/kube` | One provider each: sign-in, client, collector, access evaluation, audit events | model, classify, datascan, workload, fetch |
+| `internal/collector` | Docker, Trivy (images, machines, code) | model, classify, workload, dockerapi |
 | `internal/rules` | Load and check YAML rules, evaluate conditions | model |
 | `internal/graph` | Graph, links between sources, all rule evaluation, storage | model, rules |
 | `internal/compliance` | Framework catalogues and reports | model, rules |
 | `internal/activity` | Cloud audit events against event rules | model, rules, sanitize |
-| `internal/admission` | Kubernetes admission webhook | model, rules, graph, kube, sanitize |
+| `internal/admission` | Kubernetes admission webhook | model, rules, graph, kube, workload, sanitize |
 | `internal/sensor` | eBPF programs, event reader, container lookup, enrichment, alerting, process kill | model, sanitize, rules, dockerapi |
 | `internal/hub` | Users, sessions, tokens, ingest checks, and the client that pushes | model, graph, sanitize |
 | `internal/notify` | Terminal, JSON, SARIF, CSV and webhook output | model, sanitize |
@@ -56,8 +58,23 @@ type Scan struct {
 }
 ```
 
-A collector returns one or more scans. `Complete` is false when there is any
-warning. The newest scan of each source is merged with the newest of every other
+```go
+type Collector interface {
+	Scan(ctx context.Context) (*Scan, error)
+}
+```
+
+What a collector could not read is a warning in its scan; an error means there is
+no scan. `Complete` is false when there is any warning.
+
+A collector may name a resource it did not read, such as the bucket in a role's
+policy. Such a node has `stub: true`. A stub never overrides a real node, a real
+node replaces it, and it is not judged by static or posture rules. A node whose id
+belongs to another source is made a stub when scans are merged, so one source can
+not describe the resources of another. Ids of the internet, CVEs, data classes,
+repositories, images, host paths and secrets are shared by all sources.
+
+The newest scan of each source is merged with the newest of every other
 source **in the same workspace**, and only then do rules run. A workspace is a
 customer or a team; nothing is ever merged across workspaces. Without a hub
 there is one, called `default`.
@@ -159,11 +176,11 @@ is a pure function over the merged graph and has its own test.
 | Link | How |
 |---|---|
 | Machine | nodes with the same `instance_id` become one, keeping the cloud's id |
-| Cluster | nodes with the same `endpoint` become one, keeping the cloud's id |
+| Cluster | nodes with the same `endpoint` become one, keeping the cloud's id. A cluster reached at a loopback address has no `endpoint`, or two local clusters would become one |
 | Service account to cloud identity | `CAN_ASSUME` when a subject in `oidc_subjects` matches a pattern in `federated_subjects` **and** the account names that identity where the provider needs it to (`cloud_identity`) |
 | Workload vulnerabilities | copied from its image when the workload has no scan of its own |
-| Container on a cloud machine | a container is not internet-exposed when the machine is known not to be, or its port is not in the machine's `open_ports`; it keeps `EXPOSES` with `scope: network` |
-| Escape | `CAN_ESCAPE` from a privileged container, one that shares the host's PID namespace, or one with a writable sensitive mount or a runtime socket, to the machine it runs on |
+| Container on a cloud machine | a container or workload is not internet-exposed when its machines are known not to be, or its port is not in their `open_ports`; the edge from the internet is removed and `exposure_reason` says why. When a machine does let the port through, the edge gets `scope: internet`. When nothing is known about the machine it keeps `scope: network` |
+| Escape | `CAN_ESCAPE` from a privileged container, or one with a writable sensitive mount or a runtime socket, to the machine it runs on |
 | Leaked key | an access key id found in a variable, a file or code gets `OPENS_SECRET` to the identity that owns it. Only the id is compared, never the secret part |
 | Image to code | `BUILT_FROM` from the image's `org.opencontainers.image.source` label |
 
@@ -188,7 +205,7 @@ func (c *Client) Do(ctx context.Context, op string, r *http.Request, sign func(*
   is refused and nothing leaves the machine.
 - HTTPS only, verified. Plain HTTP only to the metadata addresses
   (`169.254.169.254`, `169.254.170.2`, `169.254.170.23`, `fd00:ec2::254`,
-  `metadata.google.internal`) and to loopback when a test endpoint is set.
+  `fd00:ec2::23`, `metadata.google.internal`) and to loopback when a test endpoint is set.
 - No redirects. Page links must stay on the same host.
 - 64 MiB a response, 60 seconds a request, 4 tries on 429 and 5xx with growing,
   random waits that honour `Retry-After` up to 30 seconds.
@@ -319,16 +336,25 @@ path_rules:
 
 A step moves along up to `hops` edges (default 1) of the given types to a node of
 the given types for which `where` holds. `has` does not move: it asks for a
-weakness on the node reached and adds it to the evidence. Matching is breadth
-first, never visits a node twice in a path, and keeps the shortest path for each
-pair of first resource and last node. A path that would match except for an
-unknown property is one warning.
+weakness on the node reached and adds it to the evidence. Whether a node has a CVE
+or holds data is unknown until a scan of that kind has succeeded for it.
+
+Matching is breadth first. There is one finding for each rule and **subject**: the
+first node after the internet, the first node of a path that does not start there,
+or the step marked `subject: true`. After the subject the search does not come back
+to it or to the internet. Three passes are made: with certain edges only, then with
+edges whose policy condition has to be met (the finding is `conditional`), then
+with unknown properties, which gives a warning and no finding.
+
+`all_of` on an edge to an account stands for every node of that type whose
+`account` equals the account's own. Every resource therefore sets `account`.
 
 Limits: 12 edges in a path, 2,000 findings of one rule, 5,000,000 steps in one
 evaluation. Reaching one is a warning and makes the evaluation incomplete.
 
-For every path finding Kestrel also works out the **cut**: the edge or weakness
-whose removal breaks the largest number of the current path findings.
+For the path findings together Kestrel also works out the **cuts**: up to five edges
+whose removal ends the largest number of findings. Each is found by taking the edge
+out and running the rules again.
 
 ### Static rules
 
@@ -380,7 +406,7 @@ it is listed as accepted, does not count for the exit code, and returns when
 |---|---|
 | Static rule | `<rule>:<first 12 of the container id>`, or of the hash for a workload |
 | Posture rule | `<rule>:<first 12 hex of SHA-256 of the resource id>` |
-| Path rule | `<rule>:<first 12 hex of SHA-256 of first resource and last node>` |
+| Path rule | `<rule>:<first 12 hex of SHA-256 of the subject's id>` |
 
 An id is the same from scan to scan, so `first_seen` carries over and a finding
 that went away is reported as resolved.
@@ -462,8 +488,11 @@ service account and whether its token is mounted, resource limits, probes, image
 tags. Exposure comes from Services of type LoadBalancer and NodePort, Ingresses and
 Gateway routes. A Service with an internal load balancer annotation is not
 exposed. Network policies give `network_policy` per workload. Secrets and config
-maps: names only, asked for as `PartialObjectMetadataList`, so the values are not
-sent. An answer in another form is refused and not read.
+maps are not read unless `--secret-names` is given, because a role that may list
+secrets may also read them. With it they are asked for as
+`PartialObjectMetadataList`, which leaves out the values; an answer in another form
+is refused. Annotations are dropped while parsing, because `kubectl apply` leaves a
+copy of the values in one of them.
 
 ### AWS, Azure, Google Cloud
 

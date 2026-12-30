@@ -38,6 +38,8 @@ func fakeDocker(t *testing.T, inspect string) string {
 	}
 	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.URL.Path == "/info":
+			io.WriteString(w, `{"ID":"engine-1","Name":"host"}`)
 		case r.URL.Path == "/containers/json" && inspect == "":
 			io.WriteString(w, "[]")
 		case r.URL.Path == "/containers/json":

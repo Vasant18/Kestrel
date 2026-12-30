@@ -60,6 +60,7 @@ type Container struct {
 		Privileged  bool     `json:"Privileged"`
 		CapAdd      []string `json:"CapAdd"`
 		NetworkMode string   `json:"NetworkMode"`
+		PidMode     string   `json:"PidMode"`
 	} `json:"HostConfig"`
 
 	Mounts []Mount `json:"Mounts"`
@@ -166,6 +167,18 @@ func (c *Client) getJSON(ctx context.Context, path string, query url.Values, int
 		return fmt.Errorf("docker: %s: unreadable response", path)
 	}
 	return nil
+}
+
+// Info is what Docker says about the machine it runs on.
+type Info struct {
+	ID   string `json:"ID"`
+	Name string `json:"Name"`
+}
+
+func (c *Client) Info(ctx context.Context) (Info, error) {
+	var out Info
+	err := c.getJSON(ctx, "/info", nil, &out)
+	return out, err
 }
 
 // List returns the running containers.

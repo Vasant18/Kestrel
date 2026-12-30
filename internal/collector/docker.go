@@ -3,27 +3,30 @@ package collector
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Vasant18/Kestrel/internal/dockerapi"
 	"github.com/Vasant18/Kestrel/internal/model"
+	"github.com/Vasant18/Kestrel/internal/workload"
 )
 
 // Docker collects the running containers, their published ports, host mounts
 // and secret-looking variables.
 type Docker struct {
-	client   *dockerapi.Client
-	warnings []string
+	client    *dockerapi.Client
+	machineID string // file that names this machine
+	warnings  []string
 }
 
-func NewDocker(client *dockerapi.Client) *Docker { return &Docker{client: client} }
-
-func (d *Docker) Warnings() []string { return clone(d.warnings) }
+func NewDocker(client *dockerapi.Client) *Docker {
+	return &Docker{client: client, machineID: machineIDFile}
+}
 
 type container struct {
 	data      *dockerapi.Container
@@ -31,20 +34,26 @@ type container struct {
 	published []string
 	reachable []string // the published bindings that are not on loopback
 	exposed   bool
+	unknown   bool // whether it is exposed could not be read
 	reason    string
 }
 
-func (d *Docker) Collect(ctx context.Context) ([]model.Node, []model.Edge, error) {
+func (d *Docker) Scan(ctx context.Context) (*model.Scan, error) {
 	d.warnings = nil
+	at := time.Now()
+	host, err := d.host(ctx)
+	if err != nil {
+		return nil, err
+	}
 	list, err := d.client.List(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var all []*container
 	for _, s := range list {
 		data, err := d.client.Inspect(ctx, s.ID)
 		if ctx.Err() != nil {
-			return nil, nil, ctx.Err()
+			return nil, ctx.Err()
 		}
 		if err != nil {
 			d.warnings = append(d.warnings, fmt.Sprintf("container %s could not be inspected: %s", short(model.ShortID(s.ID), 12), short(err.Error(), 300)))
@@ -56,14 +65,31 @@ func (d *Docker) Collect(ctx context.Context) ([]model.Node, []model.Edge, error
 	slices.SortFunc(all, func(a, b *container) int {
 		return cmp.Or(cmp.Compare(a.data.Name, b.data.Name), cmp.Compare(a.id, b.id))
 	})
-	d.shareNetworks(all)
 	d.swarmTasks(all)
+	d.shareNetworks(all)
 
-	s := newSet()
+	b := model.NewBuilder()
+	addMachine(b, host)
 	for _, c := range all {
-		addContainer(s, c)
+		addContainer(b, host, c)
 	}
-	return s.nodes, s.edges, nil
+	return b.Scan(host, at, d.warnings), nil
+}
+
+// host names the machine Docker runs on.
+func (d *Docker) host(ctx context.Context) (model.Source, error) {
+	info, err := d.client.Info(ctx)
+	id := hostID(d.machineID)
+	if id == "" {
+		if err != nil {
+			return model.Source{}, err
+		}
+		if info.ID == "" {
+			return model.Source{}, errors.New("docker: neither this machine nor Docker has an id to tell it from others")
+		}
+		id = hashID(info.ID)
+	}
+	return hostSource(model.SourceDocker, id, info.Name), nil
 }
 
 func inspectExposure(id string, data *dockerapi.Container) *container {
@@ -104,6 +130,7 @@ func loopback(addr string) bool {
 func (d *Docker) swarmTasks(all []*container) {
 	for _, c := range all {
 		if !c.exposed && c.data.Config.Labels["com.docker.swarm.service.id"] != "" {
+			c.unknown = true
 			d.warnings = append(d.warnings, fmt.Sprintf("whether %s is reachable is unknown: it belongs to a Swarm service, whose published ports do not show on the container", short(c.data.Name, 128)))
 		}
 	}
@@ -121,14 +148,14 @@ func (d *Docker) resolveVolumes(ctx context.Context, data *dockerapi.Container) 
 			d.warnings = append(d.warnings, fmt.Sprintf("what %s mounts at %s is unknown: %s", short(data.Name, 128), short(m.Destination, 200), short(err.Error(), 300)))
 			continue
 		}
-		if source := hostSource(volume.Options); source != "" {
+		if source := boundPath(volume.Options); source != "" {
 			data.Mounts[i].Type, data.Mounts[i].Source = "bind", source
 		}
 	}
 }
 
-// hostSource returns the host path a local volume's options mount, or "".
-func hostSource(options map[string]string) string {
+// boundPath returns the host path a local volume's options mount, or "".
+func boundPath(options map[string]string) string {
 	device := options["device"]
 	if !path.IsAbs(device) {
 		return "" // none, or an NFS ":/export"
@@ -165,6 +192,7 @@ func (d *Docker) shareNetworks(all []*container) {
 			}
 			next := find(ref)
 			if next == nil {
+				c.unknown = true
 				d.warnings = append(d.warnings, fmt.Sprintf("container %s shares the network of a container that was not listed, so its exposure is unknown", short(c.data.Name, 128)))
 				break
 			}
@@ -174,123 +202,53 @@ func (d *Docker) shareNetworks(all []*container) {
 			c.exposed, c.reason = true, "shares the network of exposed container "+short(owner.data.Name, 128)
 			c.reachable = owner.reachable
 		}
+		c.unknown = c.unknown || !c.exposed && owner.unknown
 	}
 }
 
-func addContainer(s *set, c *container) {
+func addContainer(b *model.Builder, host model.Source, c *container) {
 	data := c.data
 	nodeID := model.ContainerNodeID(c.id)
 	if c.exposed {
-		s.add(model.Node{ID: model.InternetID, Type: model.NodeInternet, Label: model.InternetLabel})
+		b.Add(model.Node{ID: model.InternetID, Type: model.NodeInternet, Label: model.InternetLabel})
 	}
-	s.add(model.Node{
-		ID:    nodeID,
-		Type:  model.NodeContainer,
-		Label: data.Name,
-		Properties: map[string]any{
-			model.PropContainerID:    c.id,
-			model.PropImage:          data.Config.Image,
-			model.PropImageID:        data.Image,
-			model.PropUser:           data.Config.User,
-			model.PropIsRoot:         isRoot(data.Config.User),
-			model.PropPrivileged:     privileged(data.HostConfig.Privileged, data.HostConfig.CapAdd),
-			model.PropHostNetwork:    data.HostConfig.NetworkMode == "host",
-			model.PropExposed:        c.exposed,
-			model.PropExposureReason: c.reason,
-			model.PropPublishedPorts: c.published,
-		},
-	})
+	props := map[string]any{
+		model.PropProvider:       model.SourceDocker,
+		model.PropContainerID:    c.id,
+		model.PropImage:          data.Config.Image,
+		model.PropImageID:        data.Image,
+		model.PropUser:           data.Config.User,
+		model.PropIsRoot:         workload.IsRoot(data.Config.User),
+		model.PropPrivileged:     workload.Privileged(data.HostConfig.Privileged, data.HostConfig.CapAdd),
+		model.PropHostNetwork:    data.HostConfig.NetworkMode == "host",
+		model.PropHostPID:        data.HostConfig.PidMode == "host",
+		model.PropRunning:        true,
+		model.PropPublishedPorts: c.published,
+	}
+	if !c.unknown {
+		props[model.PropExposed] = c.exposed
+		props[model.PropExposureReason] = c.reason
+	}
+	b.Add(model.Node{ID: nodeID, Type: model.NodeContainer, Label: data.Name, Properties: props})
 	if c.exposed {
-		s.edges = append(s.edges, model.Edge{
-			From: model.InternetID, To: nodeID, Type: model.EdgeExposes,
-			Properties: map[string]any{model.PropPorts: c.reachable},
+		b.Link(model.InternetID, model.EdgeExposes, nodeID, map[string]any{
+			model.PropPorts: c.reachable,
+			model.PropScope: model.ScopeNetwork,
 		})
 	}
-	addMounts(s, nodeID, data.Mounts)
-	for _, name := range secretNames(data.Config.Env) {
-		id := model.SecretNodeID(c.id, name)
-		s.add(model.Node{ID: id, Type: model.NodeSecret, Label: name, Properties: map[string]any{model.PropEnvName: name}})
-		s.edges = append(s.edges, model.Edge{From: nodeID, To: id, Type: model.EdgeHasSecret})
-	}
+	b.Link(nodeID, model.EdgeRunsOn, machineNodeID(host.ID), nil)
+	addMounts(b, host.ID, nodeID, data.Mounts)
+	workload.AddSecrets(b, nodeID, c.id, data.Config.Env)
 }
 
-func isRoot(user string) bool {
-	name, _, _ := strings.Cut(user, ":")
-	if name == "" || name == "root" {
-		return true
-	}
-	uid, err := strconv.Atoi(name)
-	return err == nil && uid == 0
-}
-
-func privileged(flag bool, added []string) bool {
-	if flag {
-		return true
-	}
-	for _, c := range added {
-		switch strings.TrimPrefix(strings.ToUpper(c), "CAP_") {
-		case "ALL", "SYS_ADMIN":
-			return true
-		}
-	}
-	return false
-}
-
-// A host path node is sensitive if any container's mount of it is. Whether one
-// container's mount is sensitive is on its MOUNTS edge.
-func addMounts(s *set, containerNode string, mounts []dockerapi.Mount) {
+func addMounts(b *model.Builder, host, containerNode string, mounts []dockerapi.Mount) {
 	mounts = slices.Clone(mounts)
 	slices.SortFunc(mounts, func(a, b dockerapi.Mount) int {
 		return cmp.Or(cmp.Compare(a.Source, b.Source), cmp.Compare(a.Destination, b.Destination))
 	})
 	for _, m := range mounts {
-		if m.Type != "bind" || !path.IsAbs(m.Source) {
-			continue
-		}
-		source := path.Clean(m.Source)
-		reason := sensitiveReason(source, m.RW)
-		id := model.HostPathNodeID(source)
-		node := s.add(model.Node{ID: id, Type: model.NodeHostPath, Label: source, Properties: map[string]any{model.PropSensitive: false}})
-		edge := map[string]any{
-			model.PropTarget:    m.Destination,
-			model.PropReadWrite: m.RW,
-			model.PropSensitive: reason != "",
-		}
-		if reason != "" {
-			node.Properties[model.PropSensitive] = true
-			node.Properties[model.PropReason] = reason
-			edge[model.PropReason] = reason
-		}
-		s.edges = append(s.edges, model.Edge{From: containerNode, To: id, Type: model.EdgeMounts, Properties: edge})
-	}
-}
-
-var (
-	sensitivePaths = []string{"/etc", "/proc", "/sys", "/root", "/boot", "/dev", "/run", "/var/run", "/var/lib/docker", "/var/lib/kubelet"}
-	runtimeSockets = []string{"docker.sock", "containerd.sock", "crio.sock", "podman.sock"}
-	harmlessFiles  = []string{"/etc/localtime", "/etc/timezone", "/etc/resolv.conf"}
-)
-
-// sensitiveReason says why a mounted host path is sensitive, or returns "".
-func sensitiveReason(source string, readWrite bool) string {
-	if slices.Contains(runtimeSockets, path.Base(source)) {
-		return "container runtime socket: control of the host"
-	}
-	if !readWrite && slices.Contains(harmlessFiles, source) {
-		return ""
-	}
-	if source == "/" {
-		return "the whole host file system"
-	}
-	for _, p := range sensitivePaths {
-		switch {
-		case source == p:
-			return "sensitive host path " + p
-		case strings.HasPrefix(source, p+"/"):
-			return "inside sensitive host path " + p
-		case strings.HasPrefix(p, source+"/"):
-			return "contains sensitive host path " + p
+		if m.Type == "bind" && path.IsAbs(m.Source) {
+			workload.AddMount(b, containerNode, host, path.Clean(m.Source), m.Destination, m.RW)
 		}
 	}
-	return ""
 }

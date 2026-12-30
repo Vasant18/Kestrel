@@ -36,9 +36,8 @@ type TrivyOptions struct {
 // Trivy adds the vulnerabilities of each container's image to what another
 // collector found.
 type Trivy struct {
-	source   model.Collector
-	opts     TrivyOptions
-	warnings []string
+	source model.Collector
+	opts   TrivyOptions
 }
 
 func NewTrivy(source model.Collector, opts TrivyOptions) *Trivy {
@@ -53,9 +52,6 @@ func NewTrivy(source model.Collector, opts TrivyOptions) *Trivy {
 	}
 	return &Trivy{source: source, opts: opts}
 }
-
-// Warnings includes those of the wrapped collector.
-func (t *Trivy) Warnings() []string { return clone(t.warnings) }
 
 type vulnerability struct {
 	ID           string `json:"VulnerabilityID"`
@@ -76,32 +72,33 @@ type imageResult struct {
 	err      error
 }
 
-func (t *Trivy) Collect(ctx context.Context) ([]model.Node, []model.Edge, error) {
-	t.warnings = nil
-	nodes, edges, sourceWarnings, err := Gather(ctx, t.source)
+func (t *Trivy) Scan(ctx context.Context) (*model.Scan, error) {
+	found, err := t.source.Scan(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	t.warnings = sourceWarnings
-
-	s := newSet()
-	for _, n := range nodes {
-		s.add(n)
+	warnings := found.Warnings
+	b := model.NewBuilder()
+	for _, n := range found.Nodes {
+		b.Add(n)
 	}
-	s.edges = edges
+	for _, e := range found.Edges {
+		b.Link(e.From, e.Type, e.To, e.Properties)
+	}
+	done := func() (*model.Scan, error) { return b.Scan(found.Source, found.TakenAt, warnings), nil }
 
 	var containers []model.Node
-	for _, n := range s.nodes {
+	for _, n := range b.Nodes() {
 		if n.Type == model.NodeContainer {
 			containers = append(containers, n)
 		}
 	}
 	if len(containers) == 0 {
-		return s.nodes, s.edges, nil
+		return done()
 	}
 	if t.opts.Skip {
 		mark(containers, model.CVEScanSkipped, "")
-		return s.nodes, s.edges, nil
+		return done()
 	}
 	program, err := exec.LookPath(t.opts.Path)
 	if err == nil {
@@ -110,14 +107,14 @@ func (t *Trivy) Collect(ctx context.Context) ([]model.Node, []model.Edge, error)
 	}
 	if err != nil {
 		mark(containers, model.CVEScanUnavailable, "Trivy was not found")
-		t.warnings = append(t.warnings, fmt.Sprintf("vulnerabilities were not checked: Trivy was not found (%s). Install Trivy and put it on PATH, or name it with --trivy; --skip-cve leaves them out on purpose.", short(t.opts.Path, 200)))
-		return s.nodes, s.edges, nil
+		warnings = append(warnings, fmt.Sprintf("vulnerabilities were not checked: Trivy was not found (%s). Install Trivy and put it on PATH, or name it with --trivy; --skip-cve leaves them out on purpose.", short(t.opts.Path, 200)))
+		return done()
 	}
 
 	// Trivy reads ./trivy.yaml and ./.trivyignore, which can hide anything.
 	dir, err := os.MkdirTemp("", "kestrel-trivy-")
 	if err != nil {
-		return nil, nil, fmt.Errorf("a directory for Trivy: %w", err)
+		return nil, fmt.Errorf("a directory for Trivy: %w", err)
 	}
 	defer os.RemoveAll(dir)
 
@@ -134,7 +131,7 @@ func (t *Trivy) Collect(ctx context.Context) ([]model.Node, []model.Edge, error)
 		users := byImage[image]
 		res := t.scan(ctx, program, dir, image)
 		if ctx.Err() != nil {
-			return nil, nil, ctx.Err()
+			return nil, ctx.Err()
 		}
 		var names []string
 		for _, c := range users {
@@ -144,25 +141,25 @@ func (t *Trivy) Collect(ctx context.Context) ([]model.Node, []model.Edge, error)
 		switch {
 		case res.err != nil:
 			mark(users, model.CVEScanFailed, res.err.Error())
-			t.warnings = append(t.warnings, fmt.Sprintf("vulnerabilities of %s are unknown: %s", who, res.err))
+			warnings = append(warnings, fmt.Sprintf("vulnerabilities of %s are unknown: %s", who, res.err))
 			continue
 		case res.unchecked != "":
 			mark(users, model.CVEScanFailed, res.unchecked)
-			t.warnings = append(t.warnings, fmt.Sprintf("vulnerabilities of %s are only partly known: %s", who, res.unchecked))
+			warnings = append(warnings, fmt.Sprintf("vulnerabilities of %s are only partly known: %s", who, res.unchecked))
 		default:
 			mark(users, model.CVEScanOK, "")
 		}
 		if res.ended != "" {
-			t.warnings = append(t.warnings, fmt.Sprintf("vulnerabilities of %s may be missing: %s is past end of life and its newer advisories are not published", who, res.ended))
+			warnings = append(warnings, fmt.Sprintf("vulnerabilities of %s may be missing: %s is past end of life and its newer advisories are not published", who, res.ended))
 		}
 		if res.noSystem {
-			t.warnings = append(t.warnings, fmt.Sprintf("vulnerabilities of %s may be missing: no operating system was recognised in the image, so only its application packages were checked", who))
+			warnings = append(warnings, fmt.Sprintf("vulnerabilities of %s may be missing: no operating system was recognised in the image, so only its application packages were checked", who))
 		}
 		for _, c := range users {
-			addVulnerabilities(s, c.ID, res.vulns)
+			addVulnerabilities(b, c.ID, res.vulns)
 		}
 	}
-	return s.nodes, s.edges, nil
+	return done()
 }
 
 func mark(containers []model.Node, status, reason string) {
@@ -174,7 +171,7 @@ func mark(containers []model.Node, status, reason string) {
 	}
 }
 
-func addVulnerabilities(s *set, containerNode string, vulns []vulnerability) {
+func addVulnerabilities(b *model.Builder, containerNode string, vulns []vulnerability) {
 	seen := map[[3]string]bool{}
 	for _, v := range vulns {
 		key := [3]string{v.ID, v.Package, v.Version}
@@ -183,19 +180,20 @@ func addVulnerabilities(s *set, containerNode string, vulns []vulnerability) {
 		}
 		seen[key] = true
 		id := model.CVENodeID(v.ID)
-		node := s.add(model.Node{ID: id, Type: model.NodeCVE, Label: v.ID, Properties: map[string]any{
-			model.PropSeverity: v.Severity,
-			model.PropTitle:    v.Title,
-		}})
-		if model.SeverityRank(v.Severity) > model.SeverityRank(model.String(node.Properties, model.PropSeverity)) {
-			node.Properties[model.PropSeverity] = v.Severity
+		if known, ok := b.Node(id); !ok {
+			b.Add(model.Node{ID: id, Type: model.NodeCVE, Label: v.ID, Properties: map[string]any{
+				model.PropSeverity: v.Severity,
+				model.PropTitle:    v.Title,
+			}})
+		} else if model.SeverityRank(v.Severity) > model.SeverityRank(model.String(known.Properties, model.PropSeverity)) {
+			b.Set(id, model.PropSeverity, v.Severity)
 		}
-		s.edges = append(s.edges, model.Edge{From: containerNode, To: id, Type: model.EdgeHasCVE, Properties: map[string]any{
+		b.Link(containerNode, model.EdgeHasCVE, id, map[string]any{
 			model.PropSeverity:     v.Severity,
 			model.PropPackage:      v.Package,
 			model.PropVersion:      v.Version,
 			model.PropFixedVersion: v.FixedVersion,
-		}})
+		})
 	}
 }
 

@@ -1,5 +1,6 @@
-// Package graph builds the attack graph, judges it against the static rules and
-// stores the result.
+// Package graph merges what the scans of a workspace saw into one attack graph,
+// links the same thing seen by two sources, judges the graph against the rules
+// and stores the result.
 package graph
 
 import (
@@ -10,14 +11,21 @@ import (
 	"github.com/Vasant18/Kestrel/internal/model"
 )
 
-const maxPaths = 10_000
-
 type edgeKey struct {
 	from, to string
 	typ      model.EdgeType
 	// One image can hold the same CVE in several packages, and one container can
 	// mount the same host path at several targets.
 	pkg, version, target string
+}
+
+func keyOf(e model.Edge) edgeKey {
+	return edgeKey{
+		from: e.From, to: e.To, typ: e.Type,
+		pkg:     model.String(e.Properties, model.PropPackage),
+		version: model.String(e.Properties, model.PropVersion),
+		target:  model.String(e.Properties, model.PropTarget),
+	}
 }
 
 func compareKeys(a, b edgeKey) int {
@@ -31,57 +39,158 @@ func compareKeys(a, b edgeKey) int {
 	)
 }
 
-// Graph is a directed graph. It is not safe for concurrent writes.
+// Graph is a directed graph. It is not safe for concurrent use.
 type Graph struct {
-	nodes map[string]model.Node
-	edges map[edgeKey]model.Edge
-	out   map[string][]edgeKey
+	nodes  map[string]model.Node
+	source map[string]string // node id to the key of the source that read it
+	edges  map[edgeKey]model.Edge
+	out    adjacency
+	in     adjacency
 }
 
 func New() *Graph {
 	return &Graph{
-		nodes: map[string]model.Node{},
-		edges: map[edgeKey]model.Edge{},
-		out:   map[string][]edgeKey{},
+		nodes:  map[string]model.Node{},
+		source: map[string]string{},
+		edges:  map[edgeKey]model.Edge{},
+		out:    newAdjacency(),
+		in:     newAdjacency(),
 	}
 }
 
-// AddNode adds a node, or merges it into the node with the same id.
-func (g *Graph) AddNode(n model.Node) {
+// adjacency lists the edges at each node. A list is sorted when it is first
+// read after a change.
+type adjacency struct {
+	keys  map[string][]edgeKey
+	dirty map[string]bool
+}
+
+func newAdjacency() adjacency {
+	return adjacency{keys: map[string][]edgeKey{}, dirty: map[string]bool{}}
+}
+
+func (a adjacency) add(id string, k edgeKey) {
+	a.keys[id] = append(a.keys[id], k)
+	a.dirty[id] = true
+}
+
+func (a adjacency) remove(id string, k edgeKey) {
+	a.keys[id] = slices.DeleteFunc(a.keys[id], func(o edgeKey) bool { return o == k })
+}
+
+func (a adjacency) at(id string) []edgeKey {
+	if a.dirty[id] {
+		slices.SortFunc(a.keys[id], compareKeys)
+		delete(a.dirty, id)
+	}
+	return a.keys[id]
+}
+
+func isStub(n model.Node) bool { return model.Bool(n.Properties, model.PropStub) }
+
+// AddNode adds a node, or merges it into the node with the same id. A stub never
+// changes a node, and a node that was read replaces a stub.
+func (g *Graph) AddNode(n model.Node) { g.addNode(n, "") }
+
+func (g *Graph) addNode(n model.Node, source string) {
 	old, ok := g.nodes[n.ID]
-	if !ok {
+	switch {
+	case !ok, isStub(old) && !isStub(n):
 		n.Properties = maps.Clone(n.Properties)
 		g.nodes[n.ID] = n
-		return
+		g.source[n.ID] = source
+	case isStub(n):
+	default:
+		old.Type = cmp.Or(old.Type, n.Type)
+		old.Label = cmp.Or(old.Label, n.Label)
+		old.Properties = merge(old.Properties, n.Properties)
+		g.nodes[n.ID] = old
 	}
-	old.Type = cmp.Or(old.Type, n.Type)
-	old.Label = cmp.Or(old.Label, n.Label)
-	old.Properties = merge(old.Properties, n.Properties)
-	g.nodes[n.ID] = old
 }
 
 // AddEdge adds an edge, or merges it into the same edge added before.
 func (g *Graph) AddEdge(e model.Edge) {
-	k := edgeKey{
-		from: e.From, to: e.To, typ: e.Type,
-		pkg:     model.String(e.Properties, model.PropPackage),
-		version: model.String(e.Properties, model.PropVersion),
-		target:  model.String(e.Properties, model.PropTarget),
-	}
+	k := keyOf(e)
 	old, ok := g.edges[k]
 	if !ok {
 		e.Properties = maps.Clone(e.Properties)
 		g.edges[k] = e
-		i, _ := slices.BinarySearchFunc(g.out[e.From], k, compareKeys)
-		g.out[e.From] = slices.Insert(g.out[e.From], i, k)
+		g.out.add(e.From, k)
+		g.in.add(e.To, k)
 		return
 	}
+	// Two ways to the same right: one without a condition is enough.
+	free := !model.Bool(old.Properties, model.PropConditional) || !model.Bool(e.Properties, model.PropConditional)
 	old.Properties = merge(old.Properties, e.Properties)
+	if free {
+		delete(old.Properties, model.PropConditional)
+		delete(old.Properties, model.PropCondition)
+	}
 	g.edges[k] = old
 }
 
-// merge lets later values win, except that a severity never drops and a path
-// once marked sensitive or writable stays so.
+func (g *Graph) removeEdge(k edgeKey) {
+	if _, ok := g.edges[k]; !ok {
+		return
+	}
+	delete(g.edges, k)
+	g.out.remove(k.from, k)
+	g.in.remove(k.to, k)
+}
+
+// set changes one property of a node that is in the graph.
+func (g *Graph) set(id, property string, value any) {
+	n, ok := g.nodes[id]
+	if !ok {
+		return
+	}
+	if n.Properties == nil {
+		n.Properties = map[string]any{}
+	}
+	n.Properties[property] = value
+	g.nodes[id] = n
+}
+
+// join makes two nodes one. The edges of drop move to keep, and its properties
+// fill in what keep does not say.
+func (g *Graph) join(keep, drop string) {
+	k, okKeep := g.nodes[keep]
+	d, okDrop := g.nodes[drop]
+	if keep == drop || !okKeep || !okDrop {
+		return
+	}
+	if isStub(k) && !isStub(d) {
+		delete(k.Properties, model.PropStub)
+		g.source[keep] = g.source[drop]
+	}
+	if k.Properties == nil {
+		k.Properties = map[string]any{}
+	}
+	for name, v := range d.Properties {
+		if _, has := k.Properties[name]; !has && name != model.PropStub {
+			k.Properties[name] = v
+		}
+	}
+	g.nodes[keep] = k
+	for _, e := range slices.Concat(g.Out(drop), g.In(drop)) {
+		g.removeEdge(keyOf(e))
+		if e.From == drop {
+			e.From = keep
+		}
+		if e.To == drop {
+			e.To = keep
+		}
+		if e.From != e.To {
+			g.AddEdge(e)
+		}
+	}
+	delete(g.nodes, drop)
+	delete(g.source, drop)
+}
+
+// merge lets later values win, except that a severity never drops, a path once
+// marked sensitive or writable stays so, and a finished vulnerability scan is
+// not undone by one that failed.
 func merge(into, from map[string]any) map[string]any {
 	if into == nil {
 		return maps.Clone(from)
@@ -94,6 +203,10 @@ func merge(into, from map[string]any) map[string]any {
 			}
 		case model.PropSensitive, model.PropReadWrite:
 			if model.Bool(into, k) {
+				continue
+			}
+		case model.PropCVEScan, model.PropDataScan:
+			if model.String(into, k) == model.CVEScanOK {
 				continue
 			}
 		}
@@ -116,9 +229,16 @@ func (g *Graph) Nodes() []model.Node {
 	return out
 }
 
-// NodesOfType returns the nodes of one type, sorted by id.
-func (g *Graph) NodesOfType(t model.NodeType) []model.Node {
-	return slices.DeleteFunc(g.Nodes(), func(n model.Node) bool { return n.Type != t })
+// NodesOfType returns the nodes of the types, sorted by id.
+func (g *Graph) NodesOfType(types ...model.NodeType) []model.Node {
+	var out []model.Node
+	for _, n := range g.nodes {
+		if slices.Contains(types, n.Type) {
+			out = append(out, n)
+		}
+	}
+	slices.SortFunc(out, func(a, b model.Node) int { return cmp.Compare(a.ID, b.ID) })
+	return out
 }
 
 // Edges returns every edge in a stable order.
@@ -133,8 +253,17 @@ func (g *Graph) Edges() []model.Edge {
 // Out returns the edges leaving a node, sorted by destination. With types given,
 // only edges of those types are returned.
 func (g *Graph) Out(id string, types ...model.EdgeType) []model.Edge {
+	return g.pick(g.out.at(id), types)
+}
+
+// In returns the edges that lead to a node, sorted by where they start.
+func (g *Graph) In(id string, types ...model.EdgeType) []model.Edge {
+	return g.pick(g.in.at(id), types)
+}
+
+func (g *Graph) pick(keys []edgeKey, types []model.EdgeType) []model.Edge {
 	var out []model.Edge
-	for _, k := range g.out[id] {
+	for _, k := range keys {
 		if len(types) == 0 || slices.Contains(types, k.typ) {
 			out = append(out, g.edges[k])
 		}
@@ -142,78 +271,20 @@ func (g *Graph) Out(id string, types ...model.EdgeType) []model.Edge {
 	return out
 }
 
-// ShortestPath returns the node ids of a shortest path (breadth first), or nil
-// when to cannot be reached from from.
-func (g *Graph) ShortestPath(from, to string) []string {
-	if _, ok := g.nodes[from]; !ok {
-		return nil
-	}
-	prev := map[string]string{from: ""}
-	queue := []string{from}
-	for len(queue) > 0 {
-		id := queue[0]
-		queue = queue[1:]
-		if id == to {
-			path := []string{id}
-			for id != from {
-				id = prev[id]
-				path = append(path, id)
-			}
-			slices.Reverse(path)
-			return path
-		}
-		for _, k := range g.out[id] {
-			if _, seen := prev[k.to]; !seen {
-				prev[k.to] = id
-				queue = append(queue, k.to)
-			}
-		}
-	}
-	return nil
+// Source returns the key of the source that read a node, or "".
+func (g *Graph) Source(id string) string { return g.source[id] }
+
+// Label returns what to call a node.
+func (g *Graph) Label(id string) string {
+	return nameOf(g.nodes[id], id)
 }
 
-// Paths returns the paths (depth first, no node twice) that start at from and go
-// as far as they can, with at most maxDepth edges each. truncated reports that
-// the depth limit or the limit on the number of paths left something out.
-func (g *Graph) Paths(from string, maxDepth int) (paths [][]string, truncated bool) {
-	if _, ok := g.nodes[from]; !ok {
-		return nil, false
+func nameOf(n model.Node, id string) string {
+	if n.Label != "" {
+		return n.Label
 	}
-	onPath := map[string]bool{from: true}
-	path := []string{from}
-	full := false
-	var walk func(string)
-	walk = func(id string) {
-		extended := false
-		last := ""
-		for _, k := range g.out[id] {
-			if full {
-				return
-			}
-			if onPath[k.to] || k.to == last {
-				continue
-			}
-			last = k.to
-			if len(path) > maxDepth {
-				truncated = true
-				break
-			}
-			extended = true
-			onPath[k.to] = true
-			path = append(path, k.to)
-			walk(k.to)
-			path = path[:len(path)-1]
-			delete(onPath, k.to)
-		}
-		if extended || len(path) == 1 {
-			return
-		}
-		if len(paths) == maxPaths {
-			truncated, full = true, true
-			return
-		}
-		paths = append(paths, slices.Clone(path))
+	if c := model.ContainerIDFromNode(id); c != "" {
+		return model.ShortID(c)
 	}
-	walk(from)
-	return paths, truncated
+	return id
 }

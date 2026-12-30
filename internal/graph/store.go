@@ -20,31 +20,36 @@ import (
 )
 
 const (
-	schemaVersion = 1
-	keepSnapshots = 20
-	maxAlerts     = 100_000
+	schemaVersion   = 2
+	keepScans       = 5  // of each source
+	keepEvaluations = 20 // of each workspace
+	maxAlerts       = 100_000
+
+	// DefaultWorkspace is used when none is named.
+	DefaultWorkspace = "default"
 )
 
 const schema = `
-CREATE TABLE snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, taken_at TEXT NOT NULL, complete INTEGER NOT NULL, warnings TEXT NOT NULL);
-CREATE TABLE nodes (snapshot_id INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (snapshot_id, seq));
-CREATE TABLE edges (snapshot_id INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (snapshot_id, seq));
-CREATE TABLE findings (snapshot_id INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (snapshot_id, seq));
-CREATE TABLE alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL);
+CREATE TABLE scans (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace TEXT NOT NULL, source TEXT NOT NULL, label TEXT NOT NULL, taken_at TEXT NOT NULL, complete INTEGER NOT NULL, warnings TEXT NOT NULL);
+CREATE INDEX scans_by_source ON scans (workspace, source, id);
+CREATE TABLE nodes (scan_id INTEGER NOT NULL REFERENCES scans(id) ON DELETE CASCADE, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (scan_id, seq));
+CREATE TABLE edges (scan_id INTEGER NOT NULL REFERENCES scans(id) ON DELETE CASCADE, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (scan_id, seq));
+CREATE TABLE evaluations (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace TEXT NOT NULL, data TEXT NOT NULL);
+CREATE INDEX evaluations_by_workspace ON evaluations (workspace, id);
+CREATE TABLE findings (evaluation_id INTEGER NOT NULL REFERENCES evaluations(id) ON DELETE CASCADE, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (evaluation_id, seq));
+CREATE TABLE first_seen (workspace TEXT NOT NULL, finding TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (workspace, finding));
+CREATE TABLE alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace TEXT NOT NULL, data TEXT NOT NULL);
+CREATE INDEX alerts_by_workspace ON alerts (workspace, id);
+CREATE TABLE cursors (workspace TEXT NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (workspace, source, name));
+CREATE TABLE users (name TEXT PRIMARY KEY, password TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE sessions (hash TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE, expires_at TEXT NOT NULL);
+CREATE TABLE tokens (id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, workspace TEXT NOT NULL, source TEXT NOT NULL, created_at TEXT NOT NULL, last_used_at TEXT NOT NULL);
 `
 
-// Snapshot is the result of one scan.
-type Snapshot struct {
-	ID       int64
-	TakenAt  time.Time
-	Complete bool
-	Warnings []string
-	Nodes    []model.Node
-	Edges    []model.Edge
-	Findings []model.Finding
-}
+// tables is how many the schema has.
+const tables = 11
 
-// Store keeps snapshots and alerts in SQLite. Several processes may use one
+// Store keeps scans, evaluations and alerts in SQLite. Several processes may use one
 // database at once.
 type Store struct {
 	db        *sql.DB
@@ -211,23 +216,29 @@ func (s *Store) setUp(ctx context.Context, path string) error {
 		return err
 	}
 	defer tx.Rollback()
-	var version, tables, ours int
+	var version, found, ours, old int
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
 	if version > schemaVersion {
 		return fmt.Errorf("the database has schema version %d, newer than the %d this build knows", version, schemaVersion)
 	}
-	err = tx.QueryRowContext(ctx, `SELECT count(*), count(*) FILTER (WHERE name IN ('snapshots','nodes','edges','findings','alerts'))
-		FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`).Scan(&tables, &ours)
+	err = tx.QueryRowContext(ctx, `SELECT count(*),
+			count(*) FILTER (WHERE name IN ('scans','nodes','edges','evaluations','findings','first_seen','alerts','cursors','users','sessions','tokens')),
+			count(*) FILTER (WHERE name IN ('snapshots','nodes','edges','findings','alerts'))
+		FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`).Scan(&found, &ours, &old)
 	if err != nil {
 		return err
 	}
 	switch {
-	case version == schemaVersion && ours == 5:
-	case version == 0 && tables == 0:
-		if _, err := tx.ExecContext(ctx, schema+fmt.Sprintf("PRAGMA user_version = %d;", schemaVersion)); err != nil {
+	case version == schemaVersion && ours == tables:
+	case version == 0 && found == 0:
+		if err := createTables(ctx, tx); err != nil {
 			return err
+		}
+	case version == 1 && old == 5:
+		if err := upgrade(ctx, tx); err != nil {
+			return fmt.Errorf("upgrading the database: %w", err)
 		}
 	default:
 		return errors.New("not a Kestrel database")
@@ -253,52 +264,79 @@ func (s *Store) Close() error {
 	return err
 }
 
-// SaveSnapshot writes a snapshot, sets its ID and drops all but the newest ones.
-func (s *Store) SaveSnapshot(ctx context.Context, snap *Snapshot) error {
-	id, err := s.saveSnapshot(ctx, snap)
+func createTables(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, schema+fmt.Sprintf("PRAGMA user_version = %d;", schemaVersion))
+	return err
+}
+
+// write runs f in one transaction, which takes the write lock at once.
+func (s *Store) write(ctx context.Context, f func(tx *sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("store: saving the snapshot: %w", err)
+		return err
 	}
-	snap.ID = id
+	defer tx.Rollback()
+	if err := f(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// read runs f in one read-only transaction, so it neither takes the write lock
+// nor sees half of a write.
+func (s *Store) read(ctx context.Context, f func(tx *sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	return f(tx)
+}
+
+// SaveScan writes a scan and drops all but the newest ones of its source.
+func (s *Store) SaveScan(ctx context.Context, workspace string, scan *model.Scan) error {
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		if scan.Source.Kind == model.SourceDocker {
+			// The first scan after an upgrade takes the place of what was there.
+			if _, err := tx.ExecContext(ctx, "DELETE FROM scans WHERE workspace = ? AND source = ?", workspace, upgradedSource.Key()); err != nil {
+				return err
+			}
+		}
+		return saveScan(ctx, tx, workspace, scan)
+	})
+	if err != nil {
+		return fmt.Errorf("store: saving the scan: %w", err)
+	}
 	return nil
 }
 
-func (s *Store) saveSnapshot(ctx context.Context, snap *Snapshot) (int64, error) {
-	warnings, err := json.Marshal(snap.Warnings)
+func saveScan(ctx context.Context, tx *sql.Tx, workspace string, scan *model.Scan) error {
+	warnings, err := json.Marshal(scan.Warnings)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	key := scan.Source.Key()
+	res, err := tx.ExecContext(ctx, "INSERT INTO scans (workspace, source, label, taken_at, complete, warnings) VALUES (?, ?, ?, ?, ?, ?)",
+		workspace, key, scan.Source.Label, scan.TakenAt.UTC().Format(time.RFC3339Nano), scan.Complete, string(warnings))
 	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, "INSERT INTO snapshots (taken_at, complete, warnings) VALUES (?, ?, ?)",
-		snap.TakenAt.UTC().Format(time.RFC3339Nano), snap.Complete, string(warnings))
-	if err != nil {
-		return 0, err
+		return err
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
-		return 0, err
+		return err
 	}
-	if err := insertRows(ctx, tx, "INSERT INTO nodes VALUES (?, ?, ?)", id, snap.Nodes); err != nil {
-		return 0, err
+	if err := insertRows(ctx, tx, "INSERT INTO nodes VALUES (?, ?, ?)", id, scan.Nodes); err != nil {
+		return err
 	}
-	if err := insertRows(ctx, tx, "INSERT INTO edges VALUES (?, ?, ?)", id, snap.Edges); err != nil {
-		return 0, err
+	if err := insertRows(ctx, tx, "INSERT INTO edges VALUES (?, ?, ?)", id, scan.Edges); err != nil {
+		return err
 	}
-	if err := insertRows(ctx, tx, "INSERT INTO findings VALUES (?, ?, ?)", id, snap.Findings); err != nil {
-		return 0, err
-	}
-	_, err = tx.ExecContext(ctx, "DELETE FROM snapshots WHERE id NOT IN (SELECT id FROM snapshots ORDER BY id DESC LIMIT ?)", keepSnapshots)
-	if err != nil {
-		return 0, err
-	}
-	return id, tx.Commit()
+	_, err = tx.ExecContext(ctx, `DELETE FROM scans WHERE workspace = ? AND source = ? AND id NOT IN
+		(SELECT id FROM scans WHERE workspace = ? AND source = ? ORDER BY id DESC LIMIT ?)`, workspace, key, workspace, key, keepScans)
+	return err
 }
 
-func insertRows[T any](ctx context.Context, tx *sql.Tx, query string, snapshot int64, rows []T) error {
+func insertRows[T any](ctx context.Context, tx *sql.Tx, query string, parent int64, rows []T) error {
 	stmt, err := tx.PrepareContext(ctx, query)
 	if err != nil {
 		return err
@@ -309,64 +347,227 @@ func insertRows[T any](ctx context.Context, tx *sql.Tx, query string, snapshot i
 		if err != nil {
 			return err
 		}
-		if _, err := stmt.ExecContext(ctx, snapshot, i, string(data)); err != nil {
+		if _, err := stmt.ExecContext(ctx, parent, i, string(data)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// LatestSnapshot returns the newest snapshot, or nil and no error when there is
-// none.
-func (s *Store) LatestSnapshot(ctx context.Context) (*Snapshot, error) {
-	snap, err := s.latestSnapshot(ctx)
+// LatestScans returns the newest scan of every source of a workspace, sorted by
+// source.
+func (s *Store) LatestScans(ctx context.Context, workspace string) ([]model.Scan, error) {
+	var out []model.Scan
+	err := s.read(ctx, func(tx *sql.Tx) error {
+		ids, err := scanHeads(ctx, tx, workspace, &out)
+		if err != nil {
+			return err
+		}
+		for i, id := range ids {
+			if out[i].Nodes, err = readRows[model.Node](ctx, tx, "SELECT data FROM nodes WHERE scan_id = ? ORDER BY seq", id); err != nil {
+				return err
+			}
+			if out[i].Edges, err = readRows[model.Edge](ctx, tx, "SELECT data FROM edges WHERE scan_id = ? ORDER BY seq", id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
-		return nil, fmt.Errorf("store: reading the snapshot: %w", err)
+		return nil, fmt.Errorf("store: reading the scans: %w", err)
 	}
-	return snap, nil
+	return out, nil
 }
 
-func (s *Store) latestSnapshot(ctx context.Context) (*Snapshot, error) {
-	// Read-only, so it neither takes the write lock nor sees half a snapshot.
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+func scanHeads(ctx context.Context, tx *sql.Tx, workspace string, out *[]model.Scan) ([]int64, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, source, label, taken_at, complete, warnings FROM scans
+		WHERE id IN (SELECT max(id) FROM scans WHERE workspace = ? GROUP BY source) ORDER BY source`, workspace)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
-	var snap Snapshot
-	var at, warnings string
-	err = tx.QueryRowContext(ctx, "SELECT id, taken_at, complete, warnings FROM snapshots ORDER BY id DESC LIMIT 1").
-		Scan(&snap.ID, &at, &snap.Complete, &warnings)
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		var scan model.Scan
+		var key, label, at, warnings string
+		if err := rows.Scan(&id, &key, &label, &at, &scan.Complete, &warnings); err != nil {
+			return nil, err
+		}
+		source, ok := model.ParseSourceKey(key)
+		if !ok {
+			return nil, fmt.Errorf("scan %d has the source %q", id, model.Short(key, 100))
+		}
+		scan.Source = source
+		scan.Source.Label = label
+		if scan.TakenAt, err = time.Parse(time.RFC3339Nano, at); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(warnings), &scan.Warnings); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+		*out = append(*out, scan)
+	}
+	return ids, rows.Err()
+}
+
+// ForgetSource drops the scans of a source that is gone. It reports whether there
+// were any.
+func (s *Store) ForgetSource(ctx context.Context, workspace, key string) (bool, error) {
+	var n int64
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "DELETE FROM scans WHERE workspace = ? AND source = ?", workspace, key)
+		if err != nil {
+			return err
+		}
+		n, err = res.RowsAffected()
+		return err
+	})
+	if err != nil {
+		return false, fmt.Errorf("store: forgetting the source: %w", err)
+	}
+	return n > 0, nil
+}
+
+// SaveEvaluation writes an evaluation. It sets when each finding was first seen,
+// and Resolved to what the evaluation before it found and this one did not.
+func (s *Store) SaveEvaluation(ctx context.Context, workspace string, e *Evaluation) error {
+	err := s.write(ctx, func(tx *sql.Tx) error { return saveEvaluation(ctx, tx, workspace, e) })
+	if err != nil {
+		return fmt.Errorf("store: saving the evaluation: %w", err)
+	}
+	return nil
+}
+
+func saveEvaluation(ctx context.Context, tx *sql.Tx, workspace string, e *Evaluation) error {
+	before, err := latestEvaluation(ctx, tx, workspace)
+	if err != nil {
+		return err
+	}
+	now := map[string]bool{}
+	for i := range e.Findings {
+		f := &e.Findings[i]
+		now[f.ID] = true
+		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO first_seen VALUES (?, ?, ?)", workspace, f.ID, e.TakenAt.UTC().Format(time.RFC3339Nano)); err != nil {
+			return err
+		}
+		var at string
+		if err := tx.QueryRowContext(ctx, "SELECT seen_at FROM first_seen WHERE workspace = ? AND finding = ?", workspace, f.ID).Scan(&at); err != nil {
+			return err
+		}
+		if f.FirstSeen, err = time.Parse(time.RFC3339Nano, at); err != nil {
+			return err
+		}
+	}
+	e.Resolved = nil
+	if before != nil {
+		for _, f := range before.Findings {
+			if !now[f.ID] {
+				e.Resolved = append(e.Resolved, f)
+				if _, err := tx.ExecContext(ctx, "DELETE FROM first_seen WHERE workspace = ? AND finding = ?", workspace, f.ID); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	head := *e
+	head.Findings = nil // in rows of their own
+	data, err := json.Marshal(head)
+	if err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, "INSERT INTO evaluations (workspace, data) VALUES (?, ?)", workspace, string(data))
+	if err != nil {
+		return err
+	}
+	if e.ID, err = res.LastInsertId(); err != nil {
+		return err
+	}
+	if err := insertRows(ctx, tx, "INSERT INTO findings VALUES (?, ?, ?)", e.ID, e.Findings); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `DELETE FROM evaluations WHERE workspace = ? AND id NOT IN
+		(SELECT id FROM evaluations WHERE workspace = ? ORDER BY id DESC LIMIT ?)`, workspace, workspace, keepEvaluations)
+	return err
+}
+
+// LatestEvaluation returns the newest evaluation, or nil and no error when there
+// is none.
+func (s *Store) LatestEvaluation(ctx context.Context, workspace string) (*Evaluation, error) {
+	var e *Evaluation
+	err := s.read(ctx, func(tx *sql.Tx) (err error) {
+		e, err = latestEvaluation(ctx, tx, workspace)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: reading the evaluation: %w", err)
+	}
+	return e, nil
+}
+
+func latestEvaluation(ctx context.Context, tx *sql.Tx, workspace string) (*Evaluation, error) {
+	var e Evaluation
+	var id int64
+	var data []byte
+	err := tx.QueryRowContext(ctx, "SELECT id, data FROM evaluations WHERE workspace = ? ORDER BY id DESC LIMIT 1", workspace).Scan(&id, &data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if snap.TakenAt, err = time.Parse(time.RFC3339Nano, at); err != nil {
+	if err := json.Unmarshal(data, &e); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal([]byte(warnings), &snap.Warnings); err != nil {
-		return nil, err
+	e.ID = id
+	e.Findings, err = readRows[model.Finding](ctx, tx, "SELECT data FROM findings WHERE evaluation_id = ? ORDER BY seq", id)
+	return &e, err
+}
+
+// Workspaces lists the workspaces that hold a scan, an evaluation or an alert.
+func (s *Store) Workspaces(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT workspace FROM scans UNION SELECT workspace FROM evaluations
+		UNION SELECT workspace FROM alerts ORDER BY 1`)
+	if err != nil {
+		return nil, fmt.Errorf("store: reading the workspaces: %w", err)
 	}
-	if snap.Nodes, err = readRows[model.Node](ctx, tx, "SELECT data FROM nodes WHERE snapshot_id = ? ORDER BY seq", snap.ID); err != nil {
-		return nil, err
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var w string
+		if err := rows.Scan(&w); err != nil {
+			return nil, fmt.Errorf("store: reading the workspaces: %w", err)
+		}
+		out = append(out, w)
 	}
-	if snap.Edges, err = readRows[model.Edge](ctx, tx, "SELECT data FROM edges WHERE snapshot_id = ? ORDER BY seq", snap.ID); err != nil {
-		return nil, err
+	return out, rows.Err()
+}
+
+// Cursor returns how far a log of a source has been read, or "".
+func (s *Store) Cursor(ctx context.Context, workspace, source, name string) (string, error) {
+	var value string
+	err := s.db.QueryRowContext(ctx, "SELECT value FROM cursors WHERE workspace = ? AND source = ? AND name = ?", workspace, source, name).Scan(&value)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("store: reading a cursor: %w", err)
 	}
-	if snap.Findings, err = readRows[model.Finding](ctx, tx, "SELECT data FROM findings WHERE snapshot_id = ? ORDER BY seq", snap.ID); err != nil {
-		return nil, err
+	return value, nil
+}
+
+func (s *Store) SetCursor(ctx context.Context, workspace, source, name, value string) error {
+	_, err := s.db.ExecContext(ctx, "INSERT INTO cursors VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET value = excluded.value", workspace, source, name, value)
+	if err != nil {
+		return fmt.Errorf("store: saving a cursor: %w", err)
 	}
-	return &snap, nil
+	return nil
 }
 
 type querier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
-func readRows[T any](ctx context.Context, q querier, query string, arg any) ([]T, error) {
-	rows, err := q.QueryContext(ctx, query, arg)
+func readRows[T any](ctx context.Context, q querier, query string, args ...any) ([]T, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -387,44 +588,39 @@ func readRows[T any](ctx context.Context, q querier, query string, arg any) ([]T
 }
 
 // SaveAlert records an alert. Past the retention limit the oldest are dropped.
-func (s *Store) SaveAlert(ctx context.Context, a model.EnrichedAlert) error {
-	if err := s.saveAlert(ctx, a); err != nil {
+func (s *Store) SaveAlert(ctx context.Context, workspace string, a model.EnrichedAlert) error {
+	if err := s.saveAlert(ctx, workspace, a); err != nil {
 		return fmt.Errorf("store: saving the alert: %w", err)
 	}
 	return nil
 }
 
-func (s *Store) saveAlert(ctx context.Context, a model.EnrichedAlert) error {
+func (s *Store) saveAlert(ctx context.Context, workspace string, a model.EnrichedAlert) error {
 	data, err := json.Marshal(a)
 	if err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "INSERT INTO alerts (workspace, data) VALUES (?, ?)", workspace, string(data))
+		if err != nil {
+			return err
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "DELETE FROM alerts WHERE id <= ?", id-s.maxAlerts)
 		return err
-	}
-	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, "INSERT INTO alerts (data) VALUES (?)", string(data))
-	if err != nil {
-		return err
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM alerts WHERE id <= ?", id-s.maxAlerts); err != nil {
-		return err
-	}
-	return tx.Commit()
+	})
 }
 
 // Alerts returns up to limit alerts, newest first. A limit of 0 or less returns
 // all that are kept.
-func (s *Store) Alerts(ctx context.Context, limit int) ([]model.EnrichedAlert, error) {
+func (s *Store) Alerts(ctx context.Context, workspace string, limit int) ([]model.EnrichedAlert, error) {
 	if limit <= 0 {
 		limit = -1
 	}
-	out, err := readRows[model.EnrichedAlert](ctx, s.db, "SELECT data FROM alerts ORDER BY id DESC LIMIT ?", limit)
+	out, err := readRows[model.EnrichedAlert](ctx, s.db, "SELECT data FROM alerts WHERE workspace = ? ORDER BY id DESC LIMIT ?", workspace, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: reading alerts: %w", err)
 	}

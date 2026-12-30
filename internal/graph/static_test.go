@@ -34,7 +34,7 @@ func (h *host) cve(container, cve, severity, pkg string) {
 }
 
 func (h *host) mount(container, path string, node, edge props) {
-	id := model.HostPathNodeID(path)
+	id := model.HostPathNodeID("lab", path)
 	h.nodes = append(h.nodes, model.Node{ID: id, Type: model.NodeHostPath, Label: path, Properties: node})
 	h.edges = append(h.edges, model.Edge{From: container, To: id, Type: model.EdgeMounts, Properties: edge})
 }
@@ -46,7 +46,14 @@ func (h *host) secret(container, name string) {
 }
 
 func exposedRoot(scan string) props {
-	return props{model.PropExposed: true, model.PropIsRoot: true, model.PropCVEScan: scan}
+	return props{model.PropExposed: true, model.PropIsRoot: true, model.PropPrivileged: false, model.PropCVEScan: scan}
+}
+
+func (h *host) scan(warnings ...string) model.Scan {
+	return model.Scan{
+		Source:  model.Source{Kind: model.SourceDocker, ID: "lab", Label: "lab"},
+		TakenAt: at, Complete: len(warnings) == 0, Warnings: warnings, Nodes: h.nodes, Edges: h.edges,
+	}
 }
 
 func defaults(t *testing.T) *rules.Set {
@@ -58,7 +65,7 @@ func defaults(t *testing.T) *rules.Set {
 	return set
 }
 
-func TestBuild(t *testing.T) {
+func TestStaticRules(t *testing.T) {
 	a, b := strings.Repeat("a", 12), strings.Repeat("b", 12)
 	tests := []struct {
 		name      string
@@ -76,10 +83,13 @@ func TestBuild(t *testing.T) {
 			host: func(h *host) { h.cve(h.container("a", "web", exposedRoot("ok")), "CVE-1", "HIGH", "p") }},
 		{name: "not exposed", complete: true,
 			host: func(h *host) {
-				c := h.container("a", "web", props{model.PropIsRoot: true, model.PropPrivileged: true, model.PropCVEScan: "ok"})
+				c := h.container("a", "web", props{model.PropExposed: false, model.PropIsRoot: true, model.PropPrivileged: true, model.PropCVEScan: "ok"})
 				h.cve(c, "CVE-1", "CRITICAL", "p")
 				h.secret(c, "TOKEN")
 			}},
+		{name: "what is absent is not known",
+			host:     func(h *host) { h.container("a", "web", props{model.PropCVEScan: "ok"}) },
+			warnings: []string{"reached is not known"}},
 		{name: "failed scan leaves the CVE rule unjudged",
 			host:     func(h *host) { h.container("a", "web", exposedRoot(model.CVEScanFailed)) },
 			warnings: []string{"TOXIC-001 could not be judged for web", "vulnerability scan failed for: web"}},
@@ -88,13 +98,13 @@ func TestBuild(t *testing.T) {
 			warnings: []string{"TOXIC-001 could not be judged for web", "vulnerability scan unavailable for: web"}},
 		{name: "scan state never set",
 			host: func(h *host) {
-				h.container("a", "web", props{model.PropExposed: true, model.PropIsRoot: true})
+				h.container("a", "web", props{model.PropExposed: true, model.PropIsRoot: true, model.PropPrivileged: false})
 			},
 			warnings: []string{"TOXIC-001 could not be judged for web", "vulnerability scan not run for: web"}},
 		{name: "skipped scan is incomplete even when no rule needs CVEs",
 			host: func(h *host) {
-				h.container("b", "db", props{model.PropCVEScan: model.CVEScanSkipped})
-				h.container("a", "api", props{model.PropCVEScan: model.CVEScanSkipped})
+				h.container("b", "db", props{model.PropExposed: false, model.PropCVEScan: model.CVEScanSkipped})
+				h.container("a", "api", props{model.PropExposed: false, model.PropCVEScan: model.CVEScanSkipped})
 			},
 			warnings: []string{"vulnerability scan skipped for: api, db"}},
 		{name: "partial data that already proves the rule",
@@ -131,7 +141,7 @@ func TestBuild(t *testing.T) {
 			host: func(h *host) {
 				x := h.container("a", "web", exposedRoot("ok"))
 				h.secret(x, "TOKEN")
-				y := h.container("b", "zed", props{model.PropExposed: true, model.PropPrivileged: true, model.PropCVEScan: "ok"})
+				y := h.container("b", "zed", props{model.PropExposed: true, model.PropIsRoot: false, model.PropPrivileged: true, model.PropCVEScan: "ok"})
 				h.secret(y, "TOKEN")
 			},
 			findings: []string{"TOXIC-004:" + b, "TOXIC-003:" + a, "TOXIC-003:" + b}},
@@ -140,23 +150,23 @@ func TestBuild(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var h host
 			tt.host(&h)
-			snap := Build(h.nodes, h.edges, tt.collector, defaults(t), at)
+			_, result := Judge([]model.Scan{h.scan(tt.collector...)}, defaults(t), at)
 			var ids []string
-			for _, f := range snap.Findings {
+			for _, f := range result.Findings {
 				ids = append(ids, f.ID)
 			}
 			if !slices.Equal(ids, tt.findings) {
 				t.Errorf("findings = %v, want %v", ids, tt.findings)
 			}
-			if snap.Complete != tt.complete {
-				t.Errorf("Complete = %v, want %v", snap.Complete, tt.complete)
+			if result.Complete != tt.complete {
+				t.Errorf("Complete = %v, want %v", result.Complete, tt.complete)
 			}
-			ok := len(snap.Warnings) == len(tt.warnings)
+			ok := len(result.Warnings) == len(tt.warnings)
 			for i := 0; ok && i < len(tt.warnings); i++ {
-				ok = strings.Contains(snap.Warnings[i], tt.warnings[i])
+				ok = strings.Contains(result.Warnings[i], tt.warnings[i])
 			}
 			if !ok {
-				t.Errorf("warnings = %q, want %q", snap.Warnings, tt.warnings)
+				t.Errorf("warnings = %q, want %q", result.Warnings, tt.warnings)
 			}
 		})
 	}
@@ -173,12 +183,12 @@ func TestFindingPathAndDescription(t *testing.T) {
 	all := true
 	set := &rules.Set{Static: []rules.StaticRule{{ID: "ALL", Severity: "HIGH", Title: "t", Conditions: rules.Conditions{
 		InternetExposed: &all, IsRoot: &all, SensitiveMount: &all, HasSecret: &all, MinCVESeverity: "HIGH"}}}}
-	snap := Build(h.nodes, h.edges, nil, set, at)
-	if len(snap.Findings) != 1 {
-		t.Fatalf("findings = %+v", snap.Findings)
+	g, result := Judge([]model.Scan{h.scan()}, set, at)
+	if len(result.Findings) != 1 {
+		t.Fatalf("findings = %+v", result.Findings)
 	}
-	f := snap.Findings[0]
-	wantPath := []string{"internet", c, "cve:CVE-2", "hostpath:/var/run/docker.sock", "secret:aaaaaaaaaaaa:TOKEN"}
+	f := result.Findings[0]
+	wantPath := []string{"internet", c, "cve:CVE-2", "hostpath:lab:/var/run/docker.sock", "secret:aaaaaaaaaaaa:TOKEN"}
 	if !reflect.DeepEqual(f.Path, wantPath) {
 		t.Errorf("path = %v", f.Path)
 	}
@@ -190,7 +200,7 @@ func TestFindingPathAndDescription(t *testing.T) {
 	if !f.DetectedAt.Equal(at) || f.Severity != "HIGH" || f.RuleID != "ALL" {
 		t.Errorf("finding = %+v", f)
 	}
-	if !slices.ContainsFunc(snap.Nodes, func(n model.Node) bool { return n.ID == model.InternetID }) {
-		t.Error("the path starts at a node the snapshot does not hold")
+	if !slices.ContainsFunc(g.Nodes(), func(n model.Node) bool { return n.ID == model.InternetID }) {
+		t.Error("the path starts at a node the graph does not hold")
 	}
 }

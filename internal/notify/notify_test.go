@@ -26,7 +26,7 @@ func hostileFindings() ([]model.Finding, map[string]string) {
 		Severity:    model.SeverityCritical,
 		Title:       hostile,
 		Description: hostile,
-		Path:        []string{model.InternetID, node, model.HostPathNodeID("/" + hostile)},
+		Path:        []string{model.InternetID, node, model.HostPathNodeID("h", "/"+hostile)},
 		DetectedAt:  time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
 	}}, map[string]string{
 		model.InternetID: model.InternetLabel,
@@ -76,7 +76,7 @@ func TestTerminal(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"1 finding (1 critical), scan INCOMPLETE", "warning: ", "TOXIC-002",
-		"path: Network (beyond this host) -> x?[2J"} {
+		"path: Internet -> x?[2J"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}

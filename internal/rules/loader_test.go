@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Vasant18/Kestrel/internal/model"
 )
 
 func TestDefaultRulesLoad(t *testing.T) {
@@ -13,6 +15,7 @@ func TestDefaultRulesLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Provider files add their own; these have to stay, and in this order.
 	var ids []string
 	for _, r := range s.Static {
 		ids = append(ids, r.ID)
@@ -20,9 +23,12 @@ func TestDefaultRulesLoad(t *testing.T) {
 	for _, r := range s.Runtime {
 		ids = append(ids, r.ID)
 	}
+	ids = slices.DeleteFunc(ids, func(id string) bool {
+		return !strings.HasPrefix(id, "TOXIC-") && !strings.HasPrefix(id, "RT-00")
+	})
 	want := []string{"TOXIC-001", "TOXIC-002", "TOXIC-003", "TOXIC-004", "RT-001", "RT-002", "RT-003"}
-	if !slices.Equal(ids, want) {
-		t.Errorf("rule ids = %v, want %v", ids, want)
+	if len(ids) < len(want) || !slices.Equal(ids[:len(want)], want) {
+		t.Errorf("rule ids = %v, want %v first", ids, want)
 	}
 }
 
@@ -85,7 +91,7 @@ func TestMatch(t *testing.T) {
 	}
 	for _, tt := range tests {
 		var got []string
-		for _, r := range s.Match(tt.filename, tt.comm) {
+		for _, r := range s.Match(model.RuntimeEvent{Filename: tt.filename, Comm: tt.comm}) {
 			got = append(got, r.ID)
 		}
 		if !slices.Equal(got, tt.want) {

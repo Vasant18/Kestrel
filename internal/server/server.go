@@ -25,8 +25,9 @@ import (
 
 // Store is what the API reads.
 type Store interface {
-	LatestSnapshot(ctx context.Context) (*graph.Snapshot, error)
-	Alerts(ctx context.Context, limit int) ([]model.EnrichedAlert, error)
+	LatestScans(ctx context.Context, workspace string) ([]model.Scan, error)
+	LatestEvaluation(ctx context.Context, workspace string) (*graph.Evaluation, error)
+	Alerts(ctx context.Context, workspace string, limit int) ([]model.EnrichedAlert, error)
 }
 
 const (
@@ -161,16 +162,16 @@ type findingsResponse struct {
 	Findings []model.Finding `json:"findings"`
 }
 
-// latest returns an empty snapshot and no time when nothing has been scanned.
-func (s *server) latest(ctx context.Context) (*graph.Snapshot, scanInfo, error) {
-	snap, err := s.store.LatestSnapshot(ctx)
+// latest returns an empty evaluation and no time when nothing has been scanned.
+func (s *server) latest(ctx context.Context) (*graph.Evaluation, scanInfo, error) {
+	e, err := s.store.LatestEvaluation(ctx, graph.DefaultWorkspace)
 	if err != nil {
 		return nil, scanInfo{}, err
 	}
-	if snap == nil {
-		return &graph.Snapshot{}, scanInfo{Warnings: []string{}}, nil
+	if e == nil {
+		return &graph.Evaluation{}, scanInfo{Warnings: []string{}}, nil
 	}
-	return snap, scanInfo{TakenAt: &snap.TakenAt, Complete: snap.Complete, Warnings: orEmpty(snap.Warnings)}, nil
+	return e, scanInfo{TakenAt: &e.TakenAt, Complete: e.Complete, Warnings: orEmpty(e.Warnings)}, nil
 }
 
 func orEmpty[T any](s []T) []T {
@@ -181,25 +182,30 @@ func orEmpty[T any](s []T) []T {
 }
 
 func (s *server) graph(w http.ResponseWriter, r *http.Request) {
-	snap, info, err := s.latest(r.Context())
+	e, info, err := s.latest(r.Context())
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	writeJSON(w, pathGraph(snap, info))
+	scans, err := s.store.LatestScans(r.Context(), graph.DefaultWorkspace)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, pathGraph(graph.Assemble(scans), e.Findings, info))
 }
 
 // pathGraph keeps the nodes that are on a finding's path, so that an image with
 // thousands of vulnerabilities still draws, and counts the ones left out.
-func pathGraph(snap *graph.Snapshot, info scanInfo) graphResponse {
+func pathGraph(g *graph.Graph, findings []model.Finding, info scanInfo) graphResponse {
 	onPath := map[string]bool{}
-	for _, f := range snap.Findings {
+	for _, f := range findings {
 		for _, id := range f.Path {
 			onPath[id] = true
 		}
 	}
 	out := graphResponse{scanInfo: info, Nodes: []model.Node{}, Edges: []model.Edge{}, OtherCVEs: map[string]int{}}
-	for _, n := range snap.Nodes {
+	for _, n := range g.Nodes() {
 		if n.Type == model.NodeContainer {
 			out.Containers++
 		}
@@ -212,7 +218,7 @@ func pathGraph(snap *graph.Snapshot, info scanInfo) graphResponse {
 	})
 
 	seen := map[[2]string]bool{}
-	for _, e := range snap.Edges {
+	for _, e := range g.Edges() {
 		key := [2]string{e.From, e.To}
 		if seen[key] {
 			continue
@@ -229,12 +235,12 @@ func pathGraph(snap *graph.Snapshot, info scanInfo) graphResponse {
 }
 
 func (s *server) findings(w http.ResponseWriter, r *http.Request) {
-	snap, info, err := s.latest(r.Context())
+	e, info, err := s.latest(r.Context())
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	writeJSON(w, findingsResponse{scanInfo: info, Findings: orEmpty(snap.Findings)})
+	writeJSON(w, findingsResponse{scanInfo: info, Findings: orEmpty(e.Findings)})
 }
 
 func (s *server) alerts(w http.ResponseWriter, r *http.Request) {
@@ -247,7 +253,7 @@ func (s *server) alerts(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = min(n, maxAlerts)
 	}
-	alerts, err := s.store.Alerts(r.Context(), limit)
+	alerts, err := s.store.Alerts(r.Context(), graph.DefaultWorkspace, limit)
 	if err != nil {
 		fail(w, err)
 		return

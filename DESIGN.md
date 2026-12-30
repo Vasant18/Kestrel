@@ -128,7 +128,7 @@ are met" and is never silently dropped.
 | Resource names, tags, policies, image contents and file names are written by an attacker | Size limits, no execution, and one sanitizer before any terminal, webhook or web output |
 | Kestrel's credentials are stolen and used to change an account | They are the user's own, read-only by our documentation, and are never written to disk, logged or sent to the hub |
 | A bug makes Kestrel change something | Clients refuse every operation that is not on their read list, before signing |
-| Kestrel reads secrets while inventorying | Only names are kept. Kubernetes secrets are listed as metadata, so values are never received. Secret managers are listed, never read |
+| Kestrel reads secrets while inventorying | Only names are kept. Kubernetes secrets are not listed unless asked for, and then as metadata without values or annotations. Secret managers are listed, never read |
 | Data sampling copies personal data | Off by default. Bounded reads, classified in memory; only the class, the count and the object's name are kept |
 | A hostile server or a changed endpoint | HTTPS with verified certificates, no redirects to other hosts, bounded bodies and time |
 | A cloud credential is sent to the wrong host | Endpoints are built from a fixed list of suffixes, never from data in a response, except the page links that stay on the same host |

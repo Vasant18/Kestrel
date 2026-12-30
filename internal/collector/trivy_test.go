@@ -17,7 +17,7 @@ type source struct {
 	images []string
 }
 
-func (s source) Collect(context.Context) ([]model.Node, []model.Edge, error) {
+func (s source) Scan(context.Context) (*model.Scan, error) {
 	var nodes []model.Node
 	for i, image := range s.images {
 		id := hexID(byte('a' + i))
@@ -26,10 +26,17 @@ func (s source) Collect(context.Context) ([]model.Node, []model.Edge, error) {
 			Properties: map[string]any{model.PropImageID: image},
 		})
 	}
-	return nodes, nil, nil
+	return &model.Scan{Source: model.Source{Kind: model.SourceDocker, ID: "h"}, Nodes: nodes, Warnings: []string{"from the source"}}, nil
 }
 
-func (source) Warnings() []string { return []string{"from the source"} }
+// parts scans and returns what was found apart.
+func parts(c model.Collector) ([]model.Node, []model.Edge, []string, error) {
+	s, err := c.Scan(context.Background())
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return s.Nodes, s.Edges, s.Warnings, nil
+}
 
 var (
 	imageOne = "sha256:" + hexID('1')
@@ -72,7 +79,7 @@ func lines(t *testing.T, file string) []string {
 func TestTrivyAddsVulnerabilities(t *testing.T) {
 	program, calls := fakeTrivy(t, "cat '"+fixture(t, "trivy_vulnerable.json")+"'")
 	trivy := NewTrivy(source{[]string{imageOne, imageOne}}, TrivyOptions{Path: program})
-	nodes, edges, warnings, err := Gather(context.Background(), trivy)
+	nodes, edges, warnings, err := parts(trivy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +126,7 @@ func TestTrivyAddsVulnerabilities(t *testing.T) {
 
 func TestTrivyCleanImage(t *testing.T) {
 	program, _ := fakeTrivy(t, "cat '"+fixture(t, "trivy_clean.json")+"'")
-	nodes, edges, _, err := Gather(context.Background(), NewTrivy(source{[]string{imageOne}}, TrivyOptions{Path: program}))
+	nodes, edges, _, err := parts(NewTrivy(source{[]string{imageOne}}, TrivyOptions{Path: program}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +154,7 @@ func TestTrivyFailures(t *testing.T) {
 			program, _ := fakeTrivy(t, tt.body)
 			tt.opts.Path = program
 			start := time.Now()
-			nodes, edges, warnings, err := Gather(context.Background(), NewTrivy(source{[]string{imageOne}}, tt.opts))
+			nodes, edges, warnings, err := parts(NewTrivy(source{[]string{imageOne}}, tt.opts))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -170,7 +177,7 @@ func TestTrivyFailures(t *testing.T) {
 
 func TestTrivyOneFailureDoesNotHideOthers(t *testing.T) {
 	program, _ := fakeTrivy(t, "case \"$*\" in *"+hexID('1')+") exit 1;; esac; cat '"+fixture(t, "trivy_vulnerable.json")+"'")
-	nodes, edges, warnings, err := Gather(context.Background(), NewTrivy(source{[]string{imageOne, imageTwo}}, TrivyOptions{Path: program}))
+	nodes, edges, warnings, err := parts(NewTrivy(source{[]string{imageOne, imageTwo}}, TrivyOptions{Path: program}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +195,7 @@ func TestImageIDCannotBecomeAnOption(t *testing.T) {
 		imageOne + " --insecure", imageOne + "\n--insecure", "sha256:" + strings.Repeat("A", 64),
 	} {
 		program, calls := fakeTrivy(t, "cat '"+fixture(t, "trivy_clean.json")+"'")
-		nodes, _, warnings, err := Gather(context.Background(), NewTrivy(source{[]string{bad}}, TrivyOptions{Path: program}))
+		nodes, _, warnings, err := parts(NewTrivy(source{[]string{bad}}, TrivyOptions{Path: program}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -211,7 +218,7 @@ func TestTrivyEnvironment(t *testing.T) {
 	t.Setenv("TRIVY_DB_REPOSITORY", "registry.example/db")
 	env := filepath.Join(t.TempDir(), "env")
 	program, _ := fakeTrivy(t, "env > '"+env+"'; cat '"+fixture(t, "trivy_clean.json")+"'")
-	_, _, _, err := Gather(context.Background(), NewTrivy(source{[]string{imageOne}}, TrivyOptions{Path: program, DockerHost: "unix:///x.sock"}))
+	_, _, _, err := parts(NewTrivy(source{[]string{imageOne}}, TrivyOptions{Path: program, DockerHost: "unix:///x.sock"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +262,7 @@ func TestTrivyRunsInAnEmptyDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodes, _, _, err := Gather(context.Background(), NewTrivy(source{[]string{imageOne}}, TrivyOptions{Path: relative}))
+	nodes, _, _, err := parts(NewTrivy(source{[]string{imageOne}}, TrivyOptions{Path: relative}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +292,7 @@ func TestTrivyPartialCoverage(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			program, _ := fakeTrivy(t, "echo '"+tt.report+"'")
-			nodes, edges, warnings, err := Gather(context.Background(), NewTrivy(source{[]string{imageOne}}, TrivyOptions{Path: program}))
+			nodes, edges, warnings, err := parts(NewTrivy(source{[]string{imageOne}}, TrivyOptions{Path: program}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -315,7 +322,7 @@ func TestTrivyUnavailableAndSkipped(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			nodes, _, warnings, err := Gather(context.Background(), NewTrivy(source{[]string{imageOne, imageTwo}}, tt.opts))
+			nodes, _, warnings, err := parts(NewTrivy(source{[]string{imageOne, imageTwo}}, tt.opts))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -338,7 +345,7 @@ func TestTrivyCancelled(t *testing.T) {
 	program, _ := fakeTrivy(t, "sleep 60")
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	_, _, _, err := Gather(ctx, NewTrivy(source{[]string{imageOne}}, TrivyOptions{Path: program}))
+	_, err := NewTrivy(source{[]string{imageOne}}, TrivyOptions{Path: program}).Scan(ctx)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("error = %v", err)
 	}

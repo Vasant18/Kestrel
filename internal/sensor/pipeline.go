@@ -179,7 +179,7 @@ type pipeline struct {
 
 func (p *pipeline) handle(ctx context.Context, ev model.RuntimeEvent) {
 	// Rules first: most program starts match none and need no lookup.
-	matched := p.rules.Match(ev.Filename, ev.Comm)
+	matched := p.rules.Match(ev)
 	if len(matched) == 0 {
 		return
 	}

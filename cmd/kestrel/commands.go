@@ -81,57 +81,62 @@ func (a app) scan(ctx context.Context, args []string) (int, error) {
 	if !*skipCVE {
 		fmt.Fprintln(a.stderr, "kestrel: scanning; the first run downloads Trivy's database and can take minutes")
 	}
-	nodes, edges, warnings, err := collector.Gather(ctx, collector.NewTrivy(collector.NewDocker(docker), collector.TrivyOptions{
+	scan, err := collector.NewTrivy(collector.NewDocker(docker), collector.TrivyOptions{
 		Path:       *trivy,
 		Skip:       *skipCVE,
 		DockerHost: *dockerHost,
-	}))
+	}).Scan(ctx)
 	if ctx.Err() != nil {
 		return 0, ctx.Err()
 	}
 	if err != nil {
 		return 0, err
 	}
-	snap := graph.Build(nodes, edges, warnings, set, time.Now())
-	if err := store.SaveSnapshot(ctx, snap); err != nil {
+	if err := store.SaveScan(ctx, graph.DefaultWorkspace, scan); err != nil {
 		return 0, err
 	}
-	if err := a.report(*format, snap, docker.Host()).SendFindings(ctx, snap.Findings); err != nil {
+	scans, err := store.LatestScans(ctx, graph.DefaultWorkspace)
+	if err != nil {
+		return 0, err
+	}
+	g, result := graph.Judge(scans, set, time.Now())
+	if err := store.SaveEvaluation(ctx, graph.DefaultWorkspace, result); err != nil {
+		return 0, err
+	}
+	if err := a.report(*format, g, result, docker.Host()).SendFindings(ctx, result.Findings); err != nil {
 		return 0, fmt.Errorf("writing the result: %w", err)
 	}
 
 	// A clean, complete scan is not worth a message.
-	if webhook != nil && (len(snap.Findings) > 0 || !snap.Complete) {
-		webhook.Warnings, webhook.Complete = snap.Warnings, snap.Complete
-		if err := webhook.SendFindings(ctx, snap.Findings); err != nil {
+	open := result.Open()
+	if webhook != nil && (len(open) > 0 || !result.Complete) {
+		webhook.Warnings, webhook.Complete = result.Warnings, result.Complete
+		if err := webhook.SendFindings(ctx, open); err != nil {
 			return 0, err
 		}
 	}
 	switch {
-	case len(snap.Findings) > 0:
+	case len(open) > 0:
 		return exitFindings, nil
-	case !snap.Complete:
+	case !result.Complete:
 		return exitIncomplete, nil
 	}
 	return exitOK, nil
 }
 
-func (a app) report(format string, snap *graph.Snapshot, dockerHost string) model.Notifier {
+func (a app) report(format string, g *graph.Graph, result *graph.Evaluation, dockerHost string) model.Notifier {
 	labels := map[string]string{}
-	containers := 0
-	for _, n := range snap.Nodes {
+	for _, n := range g.Nodes() {
 		labels[n.ID] = n.Label
-		if n.Type == model.NodeContainer {
-			containers++
-		}
 	}
+	containers := len(g.NodesOfType(model.NodeContainer))
 	switch format {
 	case "json":
-		return &notify.JSON{W: a.stdout, Warnings: snap.Warnings, Complete: snap.Complete}
+		return &notify.JSON{W: a.stdout, Warnings: result.Warnings, Complete: result.Complete}
 	case "sarif":
-		return &notify.SARIF{W: a.stdout, Labels: labels, Warnings: snap.Warnings, Complete: snap.Complete, Version: version}
+		return &notify.SARIF{W: a.stdout, Labels: labels, Warnings: result.Warnings, Complete: result.Complete, Version: version}
 	}
-	return &notify.Terminal{W: a.stdout, Labels: labels, Warnings: snap.Warnings, Complete: snap.Complete,
+	return &notify.Terminal{W: a.stdout, Labels: labels, Warnings: result.Warnings, Complete: result.Complete,
 		Docker: dockerHost, Containers: containers}
 }
 
@@ -139,11 +144,22 @@ func (a app) report(format string, snap *graph.Snapshot, dockerHost string) mode
 type sensorStore struct{ *graph.Store }
 
 func (s sensorStore) Latest(ctx context.Context) (time.Time, []model.Node, []model.Edge, error) {
-	snap, err := s.LatestSnapshot(ctx)
-	if err != nil || snap == nil {
+	scans, err := s.LatestScans(ctx, graph.DefaultWorkspace)
+	if err != nil || len(scans) == 0 {
 		return time.Time{}, nil, nil, err
 	}
-	return snap.TakenAt, snap.Nodes, snap.Edges, nil
+	var newest time.Time
+	for _, scan := range scans {
+		if scan.TakenAt.After(newest) {
+			newest = scan.TakenAt
+		}
+	}
+	g := graph.Assemble(scans)
+	return newest, g.Nodes(), g.Edges(), nil
+}
+
+func (s sensorStore) SaveAlert(ctx context.Context, a model.EnrichedAlert) error {
+	return s.Store.SaveAlert(ctx, graph.DefaultWorkspace, a)
 }
 
 func (a app) watch(ctx context.Context, args []string) (int, error) {

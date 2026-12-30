@@ -15,13 +15,18 @@ import (
 )
 
 type fakeStore struct {
-	snap  *graph.Snapshot
-	limit int
+	scans      []model.Scan
+	evaluation *graph.Evaluation
+	limit      int
 }
 
-func (f *fakeStore) LatestSnapshot(context.Context) (*graph.Snapshot, error) { return f.snap, nil }
+func (f *fakeStore) LatestScans(context.Context, string) ([]model.Scan, error) { return f.scans, nil }
 
-func (f *fakeStore) Alerts(_ context.Context, limit int) ([]model.EnrichedAlert, error) {
+func (f *fakeStore) LatestEvaluation(context.Context, string) (*graph.Evaluation, error) {
+	return f.evaluation, nil
+}
+
+func (f *fakeStore) Alerts(_ context.Context, _ string, limit int) ([]model.EnrichedAlert, error) {
 	f.limit = limit
 	return nil, nil
 }
@@ -99,8 +104,8 @@ func TestPageHeadersAndContent(t *testing.T) {
 
 func TestGraphKeepsPathNodesAndCountsOtherCVEs(t *testing.T) {
 	container := model.ContainerNodeID("abc")
-	store := &fakeStore{snap: &graph.Snapshot{
-		TakenAt: time.Unix(1000, 0).UTC(),
+	store := &fakeStore{scans: []model.Scan{{
+		Source: model.Source{Kind: model.SourceDocker, ID: "h"},
 		Nodes: []model.Node{
 			{ID: model.InternetID, Type: model.NodeInternet},
 			{ID: container, Type: model.NodeContainer},
@@ -114,6 +119,8 @@ func TestGraphKeepsPathNodesAndCountsOtherCVEs(t *testing.T) {
 			{From: container, To: model.CVENodeID("CVE-2"), Type: model.EdgeHasCVE},
 			{From: container, To: model.CVENodeID("CVE-2"), Type: model.EdgeHasCVE},
 		},
+	}}, evaluation: &graph.Evaluation{
+		TakenAt:  time.Unix(1000, 0).UTC(),
 		Findings: []model.Finding{{ID: "f", Path: []string{model.InternetID, container, model.CVENodeID("CVE-1")}}},
 	}}
 
@@ -147,10 +154,13 @@ func TestEmptyDatabaseAndAlertLimit(t *testing.T) {
 
 func TestHiddenCharactersDoNotReachThePage(t *testing.T) {
 	const hidden = "\u202e\u200b\u009b\u007f"
-	store := &fakeStore{snap: &graph.Snapshot{
+	id := model.ContainerNodeID("n" + hidden)
+	store := &fakeStore{scans: []model.Scan{{
+		Source: model.Source{Kind: model.SourceDocker, ID: "h"},
+		Nodes:  []model.Node{{ID: id, Type: model.NodeContainer, Label: "label" + hidden}},
+	}}, evaluation: &graph.Evaluation{
 		Warnings: []string{"warning" + hidden},
-		Findings: []model.Finding{{RuleID: "TOXIC-001", Title: "title" + hidden, Path: []string{"n" + hidden}}},
-		Nodes:    []model.Node{{ID: "n" + hidden, Type: model.NodeContainer, Label: "label" + hidden}},
+		Findings: []model.Finding{{RuleID: "TOXIC-001", Title: "title" + hidden, Path: []string{id}}},
 	}}
 	for _, path := range []string{"/api/graph", "/api/findings"} {
 		body := request(t, store, http.MethodGet, path, "localhost").Body.String()
