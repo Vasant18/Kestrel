@@ -89,7 +89,7 @@ is saved to SQLite by each scan. Runtime alerts are appended to the same file.
 | Graph, rules, storage | done |
 | Terminal, JSON, SARIF and webhook output | done |
 | Kernel sensor and runtime alerts | done |
-| Dashboard | planned |
+| Dashboard | done |
 | Packaging, release files and docs | planned |
 
 ## First version and later

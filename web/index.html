@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kestrel</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #5d6673; --line: #d9dde3;
+  --critical: #c62828; --high: #d9660a; --medium: #a98600; --low: #3569b0; --ok: #2e7d46;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111418; --card: #1a1f26; --text: #e6e9ee; --muted: #9aa4b2; --line: #2e3540;
+    --critical: #ff6b6b; --high: #ffa24c; --medium: #e5c453; --low: #7fb0f0; --ok: #6fcf8b;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, sans-serif; }
+header { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; padding: 16px 24px; border-bottom: 1px solid var(--line); }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 15px; margin: 0 0 12px; }
+main { display: grid; gap: 16px; padding: 16px 24px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1100px) { main { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } .wide { grid-column: 1 / -1; } }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; min-width: 0; }
+.muted { color: var(--muted); }
+.notice { border-left: 4px solid var(--high); padding: 8px 12px; margin: 0; }
+.notice ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+.hidden { display: none; }
+.scroll { overflow: auto; max-height: 520px; }
+ul.list { list-style: none; margin: 0; padding: 0; }
+ul.list li { border-top: 1px solid var(--line); padding: 10px 4px; overflow-wrap: anywhere; }
+ul.list li:first-child { border-top: 0; }
+button.finding { all: unset; display: block; width: 100%; cursor: pointer; }
+button.finding:focus-visible { outline: 2px solid var(--low); }
+li.selected { background: var(--bg); }
+.badge { display: inline-block; font-size: 11px; font-weight: 700; border: 1px solid currentColor; border-radius: 4px; padding: 0 6px; margin-right: 6px; }
+.CRITICAL { color: var(--critical); }
+.HIGH { color: var(--high); }
+.MEDIUM { color: var(--medium); }
+.LOW, .UNKNOWN { color: var(--low); }
+.tag { display: inline-block; font-size: 11px; border: 1px solid var(--line); border-radius: 10px; padding: 0 8px; margin: 4px 4px 0 0; }
+code { font-family: ui-monospace, monospace; font-size: 12px; }
+svg { display: block; width: 100%; min-width: 620px; height: auto; }
+svg text { fill: var(--text); font-size: 12px; }
+svg text.sub { fill: var(--muted); font-size: 10px; }
+svg rect { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
+svg path.edge { fill: none; stroke: var(--muted); stroke-width: 1.2; }
+svg .dim { opacity: 0.2; }
+svg .on rect { stroke: var(--critical); stroke-width: 2.5; }
+svg path.edge.on { stroke: var(--critical); stroke-width: 2.5; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Kestrel</h1>
+  <span id="status" class="muted">Loading</span>
+</header>
+<main>
+  <section id="warnings" class="wide hidden">
+    <div class="notice">
+      <strong>This scan is incomplete. Missing data is not the same as no risk.</strong>
+      <ul id="warning-list"></ul>
+    </div>
+  </section>
+  <section>
+    <h2>Attack paths</h2>
+    <div class="scroll" id="graph"></div>
+  </section>
+  <section>
+    <h2>Findings</h2>
+    <div class="scroll"><ul class="list" id="findings"></ul></div>
+  </section>
+  <section class="wide">
+    <h2>Runtime alerts</h2>
+    <div class="scroll"><ul class="list" id="alerts"></ul></div>
+  </section>
+</main>
+<script>
+"use strict";
+
+const SVG = "http://www.w3.org/2000/svg";
+const BOX_W = 180, BOX_H = 40, GAP = 14, WIDTH = 640;
+const COLUMN_X = { INTERNET: 10, CONTAINER: 230, CVE: 450, HOST_PATH: 450, SECRET: 450 };
+
+let graph = null;
+let findings = [];
+let selected = null;
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function svg(tag, attributes) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [name, value] of Object.entries(attributes || {})) node.setAttribute(name, value);
+  return node;
+}
+
+function clip(text, max) {
+  return text.length > max ? text.slice(0, max - 1) + "…" : text;
+}
+
+function when(value) {
+  const date = new Date(value);
+  return isNaN(date.getTime()) ? "" : date.toLocaleString();
+}
+
+function badge(severity) {
+  const known = ["CRITICAL", "HIGH", "MEDIUM", "LOW"].includes(severity) ? severity : "UNKNOWN";
+  return el("span", "badge " + known, known);
+}
+
+function subtitle(node) {
+  const props = node.properties || {};
+  if (node.type === "CONTAINER") {
+    const others = (graph.other_cves || {})[node.id];
+    const image = clip(String(props.image || ""), 22);
+    return others ? image + " +" + others + " more CVEs" : image;
+  }
+  if (node.type === "CVE") return "vulnerability";
+  if (node.type === "HOST_PATH") return "host mount";
+  if (node.type === "SECRET") return "secret in environment";
+  return "published ports";
+}
+
+function drawGraph() {
+  const box = document.getElementById("graph");
+  box.replaceChildren();
+  const nodes = (graph && graph.nodes) || [];
+  if (nodes.length === 0) {
+    box.append(el("p", "muted", graph && graph.taken_at ? "No attack paths found." : "No scan yet. Run kestrel scan."));
+    return;
+  }
+
+  const finding = findings.find((f) => f.id === selected);
+  const path = new Set(finding ? finding.path : []);
+  const state = (on) => (!finding ? "" : on ? "on" : "dim");
+
+  const rows = {};
+  const position = new Map();
+  for (const node of nodes) {
+    const x = COLUMN_X[node.type] === undefined ? 450 : COLUMN_X[node.type];
+    rows[x] = rows[x] || 0;
+    position.set(node.id, { x, y: 10 + rows[x] * (BOX_H + GAP) });
+    rows[x] += 1;
+  }
+  const height = 10 + Math.max(...Object.values(rows)) * (BOX_H + GAP);
+  const root = svg("svg", { viewBox: "0 0 " + WIDTH + " " + height, role: "img", "aria-label": "Attack path graph" });
+
+  for (const edge of graph.edges || []) {
+    const from = position.get(edge.from), to = position.get(edge.to);
+    if (!from || !to) continue;
+    const x1 = from.x + BOX_W, y1 = from.y + BOX_H / 2, x2 = to.x, y2 = to.y + BOX_H / 2, mid = (x1 + x2) / 2;
+    root.append(svg("path", {
+      class: ("edge " + state(path.has(edge.from) && path.has(edge.to))).trim(),
+      d: "M" + x1 + " " + y1 + " C" + mid + " " + y1 + " " + mid + " " + y2 + " " + x2 + " " + y2,
+    }));
+  }
+
+  for (const node of nodes) {
+    const at = position.get(node.id);
+    const group = svg("g", { class: state(path.has(node.id)) });
+    const title = svg("title");
+    title.textContent = node.label;
+    group.append(title, svg("rect", { x: at.x, y: at.y, width: BOX_W, height: BOX_H, rx: 6 }));
+    const label = svg("text", { x: at.x + 8, y: at.y + 17 });
+    label.textContent = clip(node.id === "internet" ? "Network" : node.label, 26);
+    const sub = svg("text", { class: "sub", x: at.x + 8, y: at.y + 31 });
+    sub.textContent = subtitle(node);
+    group.append(label, sub);
+    root.append(group);
+  }
+  box.append(root);
+}
+
+function drawFindings() {
+  const list = document.getElementById("findings");
+  list.replaceChildren();
+  if (findings.length === 0) {
+    list.append(el("li", "muted", graph && graph.taken_at ? "No findings." : "No scan yet."));
+    return;
+  }
+  const labels = new Map((graph.nodes || []).map((n) => [n.id, n.id === "internet" ? "Network" : n.label]));
+  for (const finding of findings) {
+    const item = el("li", finding.id === selected ? "selected" : "");
+    const button = el("button", "finding");
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(finding.id === selected));
+    const head = el("div");
+    head.append(badge(finding.severity), el("strong", "", finding.title));
+    button.append(
+      head,
+      el("div", "muted", finding.description),
+      el("code", "", (finding.path || []).map((id) => labels.get(id) || id).join(" → ")),
+      el("div", "muted", finding.id),
+    );
+    button.addEventListener("click", () => {
+      selected = selected === finding.id ? null : finding.id;
+      drawGraph();
+      drawFindings();
+    });
+    item.append(button);
+    list.append(item);
+  }
+}
+
+function drawAlerts(alerts) {
+  const list = document.getElementById("alerts");
+  list.replaceChildren();
+  if (alerts.length === 0) {
+    list.append(el("li", "muted", "No alerts yet. Run kestrel watch."));
+    return;
+  }
+  for (const alert of alerts) {
+    const event = alert.event || {};
+    const item = el("li");
+    const head = el("div");
+    head.append(badge(alert.severity), el("strong", "", alert.message), el("span", "muted", " " + when(event.timestamp)));
+    const detail = el("code", "", (event.container_name || String(event.container_id || "").slice(0, 12) || "host") + ": " + (event.filename || event.comm || ""));
+    const tags = el("div");
+    for (const tag of alert.blast_radius || []) tags.append(el("span", "tag", tag));
+    item.append(head, detail, tags);
+    list.append(item);
+  }
+}
+
+async function get(url) {
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) throw new Error(url + " returned " + response.status);
+  return response.json();
+}
+
+async function refreshScan() {
+  const [nextGraph, report] = await Promise.all([get("/api/graph"), get("/api/findings")]);
+  // A scan may be saved between the two requests; the next round gets both.
+  if (report.taken_at !== nextGraph.taken_at) return;
+  if (graph && graph.taken_at === nextGraph.taken_at) return;
+  graph = nextGraph;
+  findings = report.findings || [];
+  if (!findings.some((f) => f.id === selected)) selected = null;
+
+  const list = document.getElementById("warning-list");
+  list.replaceChildren(...(graph.warnings || []).map((w) => el("li", "", w)));
+  document.getElementById("warnings").classList.toggle("hidden", !graph.taken_at || graph.complete);
+  drawGraph();
+  drawFindings();
+}
+
+function summary() {
+  if (!graph) return "Loading";
+  if (!graph.taken_at) return "No scan yet";
+  return "Last scan " + when(graph.taken_at) + ": " + graph.containers + " containers, " + findings.length + " findings";
+}
+
+async function refresh() {
+  const status = document.getElementById("status");
+  try {
+    await refreshScan();
+    drawAlerts((await get("/api/alerts?limit=100")).alerts || []);
+    status.textContent = summary();
+  } catch (error) {
+    status.textContent = "Cannot reach Kestrel: " + error.message;
+  }
+  setTimeout(refresh, 3000);
+}
+
+refresh();
+</script>
+</body>
+</html>
