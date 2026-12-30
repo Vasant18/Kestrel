@@ -16,9 +16,19 @@ builds:
 
 archives:
   - name_template: "kestrel-{{ .Tag }}-{{ .Os }}-{{ .Arch }}"
+    # Archives name root as the owner, not the account that built them.
+    builds_info:
+      owner: root
+      group: root
     files:
-      - LICENSE
-      - README.md
+      - src: LICENSE
+        info:
+          owner: root
+          group: root
+      - src: README.md
+        info:
+          owner: root
+          group: root
 
 checksum:
   name_template: SHA256SUMS
