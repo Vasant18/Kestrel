@@ -1,0 +1,19 @@
+[Unit]
+Description=Kestrel dashboard on 127.0.0.1:8080
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/kestrel serve --db /var/lib/kestrel/kestrel.db
+# The database is readable by its owner only, so this runs as the same user as
+# the scan and the sensor.
+StateDirectory=kestrel
+Restart=on-failure
+RestartSec=5
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

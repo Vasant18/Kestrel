@@ -90,7 +90,7 @@ is saved to SQLite by each scan. Runtime alerts are appended to the same file.
 | Terminal, JSON, SARIF and webhook output | done |
 | Kernel sensor and runtime alerts | done |
 | Dashboard | done |
-| Packaging, release files and docs | planned |
+| Packaging, release files and docs | done |
 
 ## First version and later
 

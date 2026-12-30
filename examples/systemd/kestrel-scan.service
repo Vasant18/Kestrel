@@ -1,0 +1,16 @@
+[Unit]
+Description=Kestrel scan of the running containers
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/kestrel/kestrel.env
+# Trivy keeps its databases here, a few gigabytes.
+Environment=TRIVY_CACHE_DIR=/var/cache/kestrel/trivy
+ExecStart=/usr/local/bin/kestrel scan --db /var/lib/kestrel/kestrel.db
+StateDirectory=kestrel
+CacheDirectory=kestrel
+# 1 means findings and 3 means incomplete: neither is a failed unit.
+SuccessExitStatus=1 3
+TimeoutStartSec=2h

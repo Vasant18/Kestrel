@@ -68,18 +68,35 @@ secret`.
   of them (`/var`). Any source whose file name is `docker.sock`,
   `containerd.sock`, `crio.sock` or `podman.sock` is sensitive. Read-only mounts
   of `/etc/localtime`, `/etc/timezone` and `/etc/resolv.conf` are not.
-- **Secret**: the variable name looks like a credential (secret, password,
-  token, API key, access key, private key, credential) and the value is not
-  empty, a boolean, a number or a file path; or the value has a well-known
-  format (AWS access key id, GitHub token, private key block, URL with a
-  password, `sk-` key). Names ending `_FILE` or `_PATH` are ignored unless the
-  value has a known format.
+- **Secret**: the value has a well-known format (AWS access key id, GitHub
+  token, private key block, URL with a password, `sk-` key), or the variable
+  name looks like a credential (secret, password, token, API key, access key,
+  private key, credential) and the value is not empty, an on/off switch word or
+  a path under `/run/secrets/`. A name that does not end as a password or secret
+  key does is also left alone when the value is a number, a duration or a file
+  path. Names ending `_FILE` or `_PATH` are
+  ignored unless the value has a known format.
+- **Volumes**: a local volume that bind-mounts a host directory is judged like a
+  bind mount. Volumes of other drivers are not looked into.
+- **Swarm**: a service's published ports do not show on its containers, so the
+  scan warns that their exposure is unknown.
+- A container that cannot be inspected is a warning. The container list is read
+  one entry at a time and may be up to 512 MiB.
 
 ## What the Trivy runner does
 
-- Runs `trivy image --format json --quiet --scanners vuln --image-src docker --
-  <image id>`, only for an image id matching `sha256:[0-9a-f]{64}`.
-- One run per image per scan. Timeout 10 minutes per image. Output limit 64 MiB.
+- Runs `trivy image --format json --quiet --scanners vuln --image-src docker
+  --disable-telemetry --skip-version-check --timeout <limit> -- <image id>`,
+  only for an image id matching `sha256:[0-9a-f]{64}`.
+- One run per image per scan. Timeout 30 minutes per image, long enough for the
+  database downloads of a first run. Output limit 64 MiB.
+- Trivy runs in a new empty directory and without the `TRIVY_` variables that
+  filter a report (cache and database locations are passed on), so a
+  `trivy.yaml` or `.trivyignore` lying around cannot hide anything.
+- The scan is marked incomplete, with a warning, when the operating system's
+  packages were not checked, when no operating system was recognised (an image
+  built from `scratch`, or with its release files removed), or when the
+  operating system is past end of life.
 - Each container node carries `cve_scan`: `ok`, `failed` (with the reason),
   `unavailable` (no Trivy) or `skipped` (`--skip-cve`).
 - A missing Trivy is not an error for the scan: posture rules still run, the
@@ -89,7 +106,9 @@ secret`.
 
 YAML with `static_rules` and `runtime_rules`. Unknown fields, duplicate ids,
 unknown severities, a static rule with no condition and a runtime rule with no
-binaries are load errors. Severities: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`.
+binaries are load errors. `scan` refuses a file with no `static_rules` and
+`watch` one with no `runtime_rules`. Severities: `CRITICAL`, `HIGH`, `MEDIUM`,
+`LOW`.
 
 Static conditions (all that are set must hold): `internet_exposed`, `is_root`,
 `privileged`, `sensitive_mount`, `has_secret` (booleans; only `true` is
@@ -118,6 +137,13 @@ naming the rule and the container and is marked incomplete.
 
 SQLite through `modernc.org/sqlite`, file mode `0600`, WAL, busy timeout,
 `PRAGMA user_version = 1`. Opening a database with a newer version is an error.
+
+The database and its `-wal`, `-shm` and `-journal` files must be regular files
+owned by the user running Kestrel (for root, the owner of the directory also
+counts). The database file stays open until SQLite has closed it, because
+closing any descriptor of a file drops the process's locks on it, which let a
+`scan` silently discard what `watch` had written. Open a database once per
+process.
 
 | Table | Holds |
 |---|---|
@@ -149,6 +175,8 @@ func (s *Store) Alerts(ctx context.Context, limit int) ([]model.EnrichedAlert, e
 
 - Program on `tracepoint/sched/sched_process_exec`: successful starts through
   `execve` and `execveat`.
+- Needs Linux 5.8 or newer with BTF, cgroup v2, and root or `CAP_BPF` and
+  `CAP_PERFMON`. When one is missing, `watch` says which and stops.
 - Event: pid, ppid, uid, cgroup id, `comm[16]`, `filename[256]`. 256 KiB ring
   buffer. Events that do not fit are counted in a map and reported.
 - Built with `bpf2go` for little-endian targets from a small header that
@@ -166,8 +194,23 @@ func (s *Store) Alerts(ctx context.Context, limit int) ([]model.EnrichedAlert, e
 - A runtime rule matches the base name of the file run, or the process name.
 - The same rule, container and file within 10 seconds is one alert; the number
   suppressed is reported.
-- Needs Linux, and root or `CAP_BPF` and `CAP_PERFMON`. Every other case is a
-  message saying what is missing.
+- One rule raises at most 20 alerts a minute from one container, since a program
+  can be given a new name each time. The rest are counted and logged once a
+  minute. At 100,000 stored alerts the oldest go.
+- What a container's healthcheck runs is alerted the first time; later starts
+  that come on the healthcheck's schedule (at least three quarters of its
+  interval after the last) are counted instead. A start off schedule is
+  alerted.
+
+What the sensor does not see, by design of matching the program's name:
+
+- a tool run through another name (`ld-musl-*.so.1 /bin/busybox wget`, a copy or
+  a link under a new name);
+- a script, which is reported under its own name rather than its interpreter's;
+- a program run from a file descriptor, whose name may be a number;
+- network or file activity by a program that was already running;
+- a start timed to look like a healthcheck that hangs or takes more than half
+  its interval.
 
 ### Blast radius tags
 
@@ -178,13 +221,14 @@ watching.
 
 ## Output
 
-- Terminal: a summary line, warnings, then each finding with its path. Every
+- Terminal: a summary line, how many containers were found on which Docker
+  socket, warnings, then each finding with its path. Every
   untrusted string goes through `internal/sanitize`.
 - JSON: `{"schema_version":1,"complete":bool,"warnings":[],"findings":[]}`.
 - SARIF 2.1.0: one run, rules listed, a logical location per container.
   `executionSuccessful` is false for an incomplete scan.
 - Webhook: Slack and Discord hosts get their own message shape with mentions
-  disabled; other URLs get JSON. HTTPS except to loopback, no redirects, 10
+  disabled, findings before warnings; other URLs get JSON. HTTPS except to loopback, no redirects, 10
   second timeout, errors name the host only. While watching, sending is queued
   (100) so it never stalls event reading; drops are counted.
 
@@ -204,11 +248,15 @@ and defaults to `DOCKER_HOST`, then `unix:///var/run/docker.sock`.
 Exit codes of `scan`: 0 complete and nothing found, 1 findings, 2 error,
 3 incomplete and nothing found.
 
+`scan` posts to the webhook only when there are findings or the scan is
+incomplete. A delivery that fails exits 2.
+
 ## Dashboard and API
 
 `GET /api/graph`, `/api/findings`, `/api/alerts?limit=`. Only `GET` and `HEAD`.
 The Host header must name loopback or an `--allow-host` value. Responses carry a
-strict content security policy and `X-Content-Type-Options: nosniff`. The page
+strict content security policy and `X-Content-Type-Options: nosniff`, and
+have hidden and reordering characters replaced. The page
 is one file with no outside requests; it builds the DOM with `textContent` and
 SVG elements, never `innerHTML`, and polls for new alerts. The graph shows the
 nodes on finding paths and counts the other CVEs.

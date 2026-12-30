@@ -1,0 +1,50 @@
+# Kestrel on one Linux Docker host.
+#
+#   docker compose up -d --build        dashboard and runtime sensor
+#   docker compose run --rm scan        scan the running containers now
+#
+# The dashboard is on http://127.0.0.1:8080. It has no login: keep it on
+# loopback and reach it through an SSH tunnel.
+name: kestrel
+
+x-kestrel: &kestrel
+  build: .
+  image: kestrel:local
+  environment:
+    KESTREL_WEBHOOK: ${KESTREL_WEBHOOK:-}
+
+services:
+  serve:
+    <<: *kestrel
+    command: ["serve", "--addr", "0.0.0.0"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - data:/data
+    restart: unless-stopped
+
+  watch:
+    <<: *kestrel
+    command: ["watch"]
+    # Loading a kernel program needs these rights and the host's view of cgroups.
+    privileged: true
+    cgroup: host
+    volumes:
+      - data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /sys/kernel/tracing:/sys/kernel/tracing:ro
+    restart: unless-stopped
+
+  scan:
+    <<: *kestrel
+    profiles: ["scan"]
+    command: ["scan"]
+    volumes:
+      - data:/data
+      - trivy-cache:/root/.cache/trivy
+      # Access to this socket is control of the host, read-only mount or not.
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  data:
+  trivy-cache:

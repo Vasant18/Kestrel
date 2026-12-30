@@ -7,3 +7,6 @@
 go.work
 go.work.sum
 .DS_Store
+# The webhook URL and database backups, as the docs name them.
+.env
+kestrel-data.tar.gz

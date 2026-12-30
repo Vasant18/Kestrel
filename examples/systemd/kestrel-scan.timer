@@ -1,0 +1,10 @@
+[Unit]
+Description=Scan with Kestrel every six hours
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=6h
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

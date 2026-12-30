@@ -1,0 +1,14 @@
+[Unit]
+Description=Kestrel runtime sensor
+After=docker.service
+Wants=docker.service
+
+[Service]
+EnvironmentFile=-/etc/kestrel/kestrel.env
+ExecStart=/usr/local/bin/kestrel watch --db /var/lib/kestrel/kestrel.db
+StateDirectory=kestrel
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
