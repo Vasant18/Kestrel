@@ -1,0 +1,8 @@
+# Compiler for the kernel program:
+#   docker build -t kestrel-bpf -f build/Dockerfile.bpf build
+#   docker run --rm -v "$PWD":/src -w /src kestrel-bpf go generate ./internal/sensor/
+FROM golang:1.27.4
+RUN apt-get update \
+	&& apt-get install -y --no-install-recommends clang llvm \
+	&& rm -rf /var/lib/apt/lists/*
+WORKDIR /src
