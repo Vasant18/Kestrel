@@ -100,6 +100,7 @@ const (
 
 	// Containers, workloads and images.
 	PropContainerID    = "container_id"    // string, full id
+	PropContainerIDs   = "container_ids"   // list, full ids of the containers of a workload that run now
 	PropImage          = "image"           // string, the reference it was started from
 	PropImageID        = "image_id"        // string, sha256:...
 	PropImages         = "images"          // list, all references of a workload
@@ -108,7 +109,7 @@ const (
 	PropPrivileged     = "privileged"      // bool
 	PropHostNetwork    = "host_network"    // bool
 	PropHostPID        = "host_pid"        // bool
-	PropPublishedPorts = "published_ports" // list, "0.0.0.0:8081->80/tcp"
+	PropPublishedPorts = "published_ports" // list, "0.0.0.0:8081->80/tcp" or "0.0.0.0:5000-5010->5000-5010/udp"
 	PropSourceRepo     = "source_repo"     // string, "host/owner/name" from the image label
 
 	// Vulnerability scans, CVE nodes and HAS_CVE edges.
@@ -121,6 +122,9 @@ const (
 	PropFixedVersion = "fixed_version"  // string
 	PropExploited    = "exploited"      // bool, known to be used by attackers
 	PropOS           = "os"             // string
+	// string, what Trivy can be given to read this machine's disk: "ebs:snap-…" or "ami:ami-…"
+	PropScanTarget   = "scan_target"
+	PropScanTargetAt = "scan_target_at" // time, when that copy of the disk was made
 
 	// Host path nodes and MOUNTS edges.
 	PropSensitive = "sensitive"  // bool

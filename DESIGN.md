@@ -63,13 +63,13 @@ They will not run a graph database, a message queue and nine services.
 | Kubernetes | Judges workloads, access control and network policy; can refuse bad pods | KSPM |
 | Identity | Works out what each identity can really do, including by taking on another | CIEM |
 | Data | Samples object stores for card numbers, identity numbers, keys and similar, when asked | DSPM |
-| Workloads | Packages with known vulnerabilities in images, machines and disks that already have a snapshot | CWPP, vulnerability management |
+| Workloads | Packages with known vulnerabilities in images and Linux machines and, when asked, in AWS disk snapshots and machine images that already exist | CWPP, vulnerability management |
 | Code | Infrastructure code, dependencies and committed secrets, linked to the image that runs | code security |
 | AI | Managed AI services, notebooks and AI keys, judged like any other resource | AI-SPM |
-| Runtime | Program starts, outgoing connections and reads of sensitive files in containers | runtime sensor |
+| Runtime | Program starts, connections, opened files and socket use in containers; can kill the process for rules you name | runtime sensor |
 | Cloud activity | Reads the cloud audit log and raises alerts on known attacker steps | CDR |
 | Compliance | Shows which controls pass, fail or could not be judged, and which Kestrel does not cover | compliance reports |
-| Hub | One console for many hosts and accounts, with users, roles and scopes | central console |
+| Hub | One console for many hosts and accounts, with sign-in; an admin reads every workspace, a viewer the ones named | central console |
 
 ## Shape
 
@@ -128,7 +128,7 @@ are met" and is never silently dropped.
 | Resource names, tags, policies, image contents and file names are written by an attacker | Size limits, no execution, and one sanitizer before any terminal, webhook or web output |
 | Kestrel's credentials are stolen and used to change an account | They are the user's own, read-only by our documentation, and are never written to disk, logged or sent to the hub |
 | A bug makes Kestrel change something | Clients refuse every operation that is not on their read list, before signing |
-| Kestrel reads secrets while inventorying | Only names are kept. Kubernetes secrets are not listed unless asked for, and then as metadata without values or annotations. Secret managers are listed, never read |
+| Kestrel reads secrets while inventorying | Only names are kept. Kubernetes secrets are not listed unless asked for, and then asked for as metadata only; annotations, which can hold a copy of the values, are dropped as the answer is read. The Kubernetes right to list secrets also allows reading them, and the printed role says so. Secret managers are listed, never read |
 | Data sampling copies personal data | Off by default. Bounded reads, classified in memory; only the class, the count and the object's name are kept |
 | A hostile server or a changed endpoint | HTTPS with verified certificates, no redirects to other hosts, bounded bodies and time |
 | A cloud credential is sent to the wrong host | Endpoints are built from a fixed list of suffixes, never from data in a response, except the page links that stay on the same host |
@@ -144,18 +144,26 @@ are met" and is never silently dropped.
 
 General:
 
-- Kestrel is judged on recorded and emulated provider responses. The status table
-  in the README says what has run against a real account and what has not.
+- The AWS, Azure and Google Cloud scans have never been run against a real
+  account. They are tested on recorded and emulated responses.
+  [docs/coverage.md](docs/coverage.md) says what each part was tried against.
 - "Reachable" is worked out from configuration: public address, firewall rules,
   routes, load balancers. Nothing is probed. Web application firewalls, on-premises
   firewalls and access rules inside an application are not seen.
-- Policy evaluation covers identity policies, group membership, trust, resource
-  policies on stores, and permission boundaries. Organisation-wide policies
-  (service control policies, Azure deny assignments, Google deny policies) are not
-  read, so Kestrel can say that something is allowed when one of those forbids it.
+- Policy evaluation covers identity policies, AWS group membership, trust,
+  resource policies on stores, and permission boundaries. AWS organisation
+  policies, Google Cloud deny and organisation policies are not read, so Kestrel
+  can say that something is allowed when one of those forbids it.
+- Azure and Google Cloud group members are not known: a right given to a group is
+  shown for the group only, and a path from a person through a group is not found.
 - An attack path is a possibility and not a proof that it can be exploited.
-- Rules cover the services listed in `docs/coverage.md`. Other services are not
-  seen at all.
+- Rules cover the services listed in the pages under
+  [docs/coverage/](docs/coverage/). Other services are not seen at all.
+- The admission webhook starts with `failurePolicy: Ignore`: one that is down or
+  too slow lets objects through.
+- Judging a large environment takes memory: 2,000 workloads with 2,000
+  vulnerabilities each took 12 s and about 630 MB, and 1,000 AWS roles that may
+  all assume each other about 28 s and 1.3 GiB, on a laptop with made-up data.
 
 Docker:
 
@@ -169,11 +177,24 @@ Docker:
 
 Runtime:
 
-- The sensor sees program starts, outgoing connections and opened files. It does
-  not see code that runs inside an already running process.
+- The sensor sees program starts, connections and opened files. It does not see
+  code that runs inside an already running process.
 - Program rules match names. A renamed or copied binary is not matched.
+- A file reached through a symbolic link, a hard link, another mount or
+  `/proc/<pid>/root` has another name and does not match.
+- Files and connections made through `io_uring`, or by 32-bit programs on a
+  64-bit kernel, are not seen, and neither is UDP sent without `connect`.
+- A kill comes after the program has started or the call has begun. It limits
+  damage and does not prevent it.
 - An attacker with root on the host can stop Kestrel or alter its database.
 - Cloud audit logs arrive minutes late, so cloud alerts do too.
+
+Code and vulnerabilities:
+
+- Scanning Terraform can make Trivy download remote modules from hosts the code
+  names. Scan code you do not trust where outgoing traffic is blocked.
+- Trivy can skip a file it can not read and still report success. Kestrel reads
+  its log to catch this; the lines it looks for are those of Trivy 0.77.0.
 
 Data and secrets:
 
@@ -183,25 +204,29 @@ Data and secrets:
   Finding nothing in a sample does not show that a bucket holds nothing.
 
 Trivy runs with the same rights as Kestrel, including access to the Docker
-socket. Install it from its official release, verify it, and use 0.72.0 or later.
+socket. Install it from its official release, verify it, and use 0.77.0, the
+version Kestrel was tested with.
 
 ## Parts
+
+"Done" means built and tested. What each was tested against is in
+[docs/coverage.md](docs/coverage.md).
 
 | Part | Status |
 |---|---|
 | Docker collector, Trivy, static rules, storage, output | done |
 | Kernel sensor for program starts, dashboard, release files | done |
-| Shared model, rules over the whole graph, storage for many sources | planned |
-| AWS | planned |
-| Azure | planned |
-| Google Cloud | planned |
-| Kubernetes and pod admission | planned |
-| Machines, images and code | planned |
-| Data classification | planned |
-| Compliance reports | planned |
-| Cloud activity alerts | planned |
-| Connection and file events, killing a process | planned |
-| Hub with users and scopes, new dashboard | planned |
+| Shared model, rules over the whole graph, storage for many sources | done |
+| AWS | done; not run against a real account |
+| Azure | done; not run against a real account |
+| Google Cloud | done; not run against a real project |
+| Kubernetes and pod admission | done; tried on k3s only |
+| Machines, images and code | done |
+| Data classification | done; not run against a real account |
+| Compliance reports | done; control ids not compared with the CIS documents |
+| Cloud activity alerts | done; cloud logs tested with constructed events |
+| Connection and file events, killing a process | done; tested on arm64 |
+| Hub with users and scopes, new dashboard | done; not run behind a real TLS proxy |
 
 ## Risks
 

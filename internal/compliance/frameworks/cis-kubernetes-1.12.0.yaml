@@ -1,0 +1,136 @@
+name: cis-kubernetes-1.12.0
+title: "CIS Kubernetes Benchmark 1.12.0"
+listed: complete
+note: "Control ids as the Prowler project lists this version; not checked against the CIS document. Descriptions are Kestrel's own."
+controls:
+  - {id: "1.1.1", text: "File mode of the API server pod manifest is 600 or less"}
+  - {id: "1.1.2", text: "API server pod manifest belongs to root"}
+  - {id: "1.1.3", text: "File mode of the controller manager pod manifest is 600 or less"}
+  - {id: "1.1.4", text: "Controller manager pod manifest belongs to root"}
+  - {id: "1.1.5", text: "File mode of the scheduler pod manifest is 600 or less"}
+  - {id: "1.1.6", text: "Scheduler pod manifest belongs to root"}
+  - {id: "1.1.7", text: "File mode of the etcd pod manifest is 600 or less"}
+  - {id: "1.1.8", text: "The etcd pod manifest belongs to root"}
+  - {id: "1.1.9", text: "File mode of network plugin configuration is 600 or less"}
+  - {id: "1.1.10", text: "Network plugin configuration belongs to root"}
+  - {id: "1.1.11", text: "Directory mode of the etcd data is 700 or less"}
+  - {id: "1.1.12", text: "The etcd data belongs to the etcd user"}
+  - {id: "1.1.13", text: "File mode of the administrator kubeconfig is 600"}
+  - {id: "1.1.14", text: "Administrator kubeconfig belongs to root"}
+  - {id: "1.1.15", text: "File mode of scheduler.conf is 600 or less"}
+  - {id: "1.1.16", text: "scheduler.conf belongs to root"}
+  - {id: "1.1.17", text: "File mode of controller-manager.conf is 600 or less"}
+  - {id: "1.1.18", text: "controller-manager.conf belongs to root"}
+  - {id: "1.1.19", text: "The cluster certificate directory belongs to root"}
+  - {id: "1.1.20", text: "File mode of cluster certificates is 644 or less"}
+  - {id: "1.1.21", text: "File mode of cluster private keys is 600"}
+  - {id: "1.2.1", text: "API server refuses anonymous requests"}
+  - {id: "1.2.2", text: "API server uses no static token file"}
+  - {id: "1.2.3", text: "Services with external IPs are refused"}
+  - {id: "1.2.4", text: "API server shows a client certificate to kubelets"}
+  - {id: "1.2.5", text: "API server verifies kubelet certificates"}
+  - {id: "1.2.6", text: "API server does not authorize everything"}
+  - {id: "1.2.7", text: "Node authorization is on"}
+  - {id: "1.2.8", text: "Role-based authorization is on"}
+  - {id: "1.2.9", text: "Event rate limiting is on"}
+  - {id: "1.2.10", text: "The admit-everything plugin is off"}
+  - {id: "1.2.11", text: "Images are pulled again for every pod"}
+  - {id: "1.2.12", text: "Service account admission is on"}
+  - {id: "1.2.13", text: "Namespace lifecycle admission is on"}
+  - {id: "1.2.14", text: "Kubelets may change only their own objects"}
+  - {id: "1.2.15", text: "API server profiling is off"}
+  - {id: "1.2.16", text: "API server writes an audit log"}
+  - {id: "1.2.17", text: "Audit logs are kept 30 days"}
+  - {id: "1.2.18", text: "Enough rotated audit log files are kept"}
+  - {id: "1.2.19", text: "Audit log files have a sensible size limit"}
+  - {id: "1.2.20", text: "Request timeout is set on purpose", partial: true}
+  - {id: "1.2.21", text: "Deleted service accounts lose their tokens"}
+  - {id: "1.2.22", text: "Service account tokens are checked with their own key"}
+  - {id: "1.2.23", text: "API server signs in to etcd with a certificate"}
+  - {id: "1.2.24", text: "API server serves TLS with its certificate"}
+  - {id: "1.2.25", text: "Client certificates are checked against a named authority"}
+  - {id: "1.2.26", text: "API server verifies etcd against a named authority"}
+  - {id: "1.2.27", text: "Encryption of stored objects is configured"}
+  - {id: "1.2.28", text: "Stored objects use a strong encryption provider", partial: true}
+  - {id: "1.2.29", text: "API server offers strong ciphers only"}
+  - {id: "1.2.30", text: "Lifetime of service account tokens is not extended"}
+  - {id: "1.3.1", text: "Finished pods are cleared away at a set number", partial: true}
+  - {id: "1.3.2", text: "Controller manager profiling is off"}
+  - {id: "1.3.3", text: "Each controller has its own service account"}
+  - {id: "1.3.4", text: "Controller manager signs tokens with a private key"}
+  - {id: "1.3.5", text: "Pods are given the cluster's root certificate"}
+  - {id: "1.3.6", text: "Kubelet server certificates rotate"}
+  - {id: "1.3.7", text: "Controller manager listens on loopback only"}
+  - {id: "1.4.1", text: "Scheduler profiling is off"}
+  - {id: "1.4.2", text: "Scheduler listens on loopback only"}
+  - {id: "2.1", text: "etcd serves TLS"}
+  - {id: "2.2", text: "etcd asks clients for a certificate"}
+  - {id: "2.3", text: "etcd does not make its own client certificates"}
+  - {id: "2.4", text: "etcd peers talk over TLS"}
+  - {id: "2.5", text: "etcd asks peers for a certificate"}
+  - {id: "2.6", text: "etcd does not make its own peer certificates"}
+  - {id: "2.7", text: "etcd has its own certificate authority"}
+  - {id: "3.1.1", text: "People do not sign in with client certificates", partial: true}
+  - {id: "3.1.2", text: "People do not sign in with service account tokens", partial: true}
+  - {id: "3.1.3", text: "People do not sign in with bootstrap tokens", partial: true}
+  - {id: "3.2.1", text: "An audit policy exists"}
+  - {id: "3.2.2", text: "The audit policy records what matters for security", partial: true}
+  - {id: "4.1.1", text: "File mode of the kubelet service file is 600 or less"}
+  - {id: "4.1.2", text: "Kubelet service file belongs to root"}
+  - {id: "4.1.3", text: "File mode of the proxy kubeconfig is 600 or less"}
+  - {id: "4.1.4", text: "Proxy kubeconfig belongs to root"}
+  - {id: "4.1.5", text: "File mode of kubelet.conf is 600 or less"}
+  - {id: "4.1.6", text: "kubelet.conf belongs to root"}
+  - {id: "4.1.7", text: "File mode of kubelet certificate authorities is 644 or less"}
+  - {id: "4.1.8", text: "Client certificate authorities belong to root"}
+  - {id: "4.1.9", text: "File mode of the kubelet config file is 600 or less"}
+  - {id: "4.1.10", text: "Kubelet config file belongs to root"}
+  - {id: "4.2.1", text: "Kubelet refuses anonymous requests"}
+  - {id: "4.2.2", text: "Kubelet does not authorize everything"}
+  - {id: "4.2.3", text: "Kubelet checks client certificates against a named authority"}
+  - {id: "4.2.4", text: "Kubelet read-only port is closed"}
+  - {id: "4.2.5", text: "Idle streaming connections time out"}
+  - {id: "4.2.6", text: "Kubelet manages its firewall chains"}
+  - {id: "4.2.7", text: "Node names are not overridden"}
+  - {id: "4.2.8", text: "Kubelet event rate keeps enough events", partial: true}
+  - {id: "4.2.9", text: "Kubelet serves TLS with its certificate"}
+  - {id: "4.2.10", text: "Kubelet client certificates rotate"}
+  - {id: "4.2.11", text: "Kubelet server certificates rotate by request"}
+  - {id: "4.2.12", text: "Kubelet offers strong ciphers only"}
+  - {id: "4.2.13", text: "Processes per pod are limited"}
+  - {id: "4.2.14", text: "Kubelet applies the default seccomp profile"}
+  - {id: "4.3.1", text: "kube-proxy metrics listen on loopback only"}
+  - {id: "5.1.1", text: "cluster-admin is bound only where it is needed", partial: true}
+  - {id: "5.1.2", text: "Few subjects can read secrets", partial: true}
+  - {id: "5.1.3", text: "Roles avoid wildcards", partial: true}
+  - {id: "5.1.4", text: "Few subjects can create pods", partial: true}
+  - {id: "5.1.5", text: "The default service account is not used", partial: true}
+  - {id: "5.1.6", text: "Tokens are mounted only into pods that need them", partial: true}
+  - {id: "5.1.7", text: "The system:masters group is not used", partial: true}
+  - {id: "5.1.8", text: "Few subjects can bind, impersonate or escalate", partial: true}
+  - {id: "5.1.9", text: "Few subjects can create persistent volumes", partial: true}
+  - {id: "5.1.10", text: "Few subjects can reach the node proxy", partial: true}
+  - {id: "5.1.11", text: "Few subjects can approve certificate requests", partial: true}
+  - {id: "5.1.12", text: "Few subjects can change admission webhooks", partial: true}
+  - {id: "5.1.13", text: "Few subjects can create service account tokens", partial: true}
+  - {id: "5.2.1", text: "Something enforces a pod policy", partial: true}
+  - {id: "5.2.2", text: "Privileged containers are kept out", partial: true}
+  - {id: "5.2.3", text: "Containers sharing the host's processes are kept out", partial: true}
+  - {id: "5.2.4", text: "Containers sharing the host's IPC are kept out", partial: true}
+  - {id: "5.2.5", text: "Containers on the host's network are kept out", partial: true}
+  - {id: "5.2.6", text: "Containers that may gain privileges are kept out", partial: true}
+  - {id: "5.2.7", text: "Containers running as root are kept out", partial: true}
+  - {id: "5.2.8", text: "Containers with raw network access are kept out", partial: true}
+  - {id: "5.2.9", text: "Containers with added capabilities are kept out", partial: true}
+  - {id: "5.2.10", text: "Windows host process containers are kept out", partial: true}
+  - {id: "5.2.11", text: "Pods mounting host paths are kept out", partial: true}
+  - {id: "5.2.12", text: "Containers using host ports are kept out", partial: true}
+  - {id: "5.3.1", text: "The network plugin can enforce network policies"}
+  - {id: "5.3.2", text: "Every namespace has a network policy", partial: true}
+  - {id: "5.4.1", text: "Secrets reach containers as files, not variables", partial: true}
+  - {id: "5.4.2", text: "Secrets are kept in an external store", partial: true}
+  - {id: "5.5.1", text: "Admission checks where images come from", partial: true}
+  - {id: "5.6.1", text: "Namespaces separate resources by owner", partial: true}
+  - {id: "5.6.2", text: "Pods use the default seccomp profile", partial: true}
+  - {id: "5.6.3", text: "Pods and containers set a security context", partial: true}
+  - {id: "5.6.4", text: "The default namespace is left empty", partial: true}

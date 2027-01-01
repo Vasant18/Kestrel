@@ -88,6 +88,9 @@ func TestConditionsAreRefused(t *testing.T) {
 		`{property: backup_days, is: seven}`:                             "does not fit a number",
 		`{property: open_ports, is: tcp/22}`:                             "does not fit a list",
 		`{property: engine, in: []}`:                                     "is empty",
+		`{property: engine, in: [a, 3]}`:                                 "does not fit a string",
+		`{property: engine, matches: []}`:                                "is empty",
+		`{property: engine, reaches: [22]}`:                              "needs a list of ports",
 		`{property: public, matches: ["*"]}`:                             "needs a string or a list",
 		`{property: engine, contains: a}`:                                "needs a list",
 		`{property: open_ports, reaches: [0]}`:                           "is not a port",
@@ -98,7 +101,9 @@ func TestConditionsAreRefused(t *testing.T) {
 		`{any: [{property: public, is: true}]}`:                          "two conditions or more",
 		`{any: [{property: public, is: true}, {property: x, is: true}]}`: "is not known",
 		`{property: public, any: [{property: public, is: true}, {property: public, is: true}]}`: "can hold nothing else",
-		`{property: public, equals: true}`: "not found",
+		`{property: public, equals: true}`:                   "not found",
+		`{property: public, is: true, protocol: tcp}`:        "goes with reaches",
+		`{property: open_ports, reaches: [22], protocol: x}`: "tcp or udp",
 	} {
 		if _, err := posture(where); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: error %v, want %q", where, err, want)
@@ -123,6 +128,19 @@ func TestReaches(t *testing.T) {
 	} {
 		if got := Reaches(tt.open, []int{tt.port}); got != tt.want {
 			t.Errorf("Reaches(%v, %d) = %v", tt.open, tt.port, got)
+		}
+	}
+}
+
+// SSH, RDP and the databases are reached over TCP, so an open UDP port is not them.
+func TestReachesOverAProtocol(t *testing.T) {
+	c := Condition{Property: model.PropOpenPorts, Reaches: []int{22}, Protocol: "tcp"}
+	for entry, want := range map[string]Truth{
+		"tcp/22": Yes, "TCP/20-25": Yes, "udp/22": No, "sctp/0-65535": No, "all": Yes, "garbage": Yes,
+	} {
+		get := func(string) any { return []string{entry} }
+		if got, _ := All([]Condition{c}, get, time.Time{}); got != want {
+			t.Errorf("%s: %v, want %v", entry, got, want)
 		}
 	}
 }

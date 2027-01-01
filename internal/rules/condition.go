@@ -38,7 +38,8 @@ type Condition struct {
 	In            []any       `yaml:"in"`
 	Matches       []string    `yaml:"matches"` // patterns with * and ?
 	Contains      string      `yaml:"contains"`
-	Reaches       []int       `yaml:"reaches"` // ports
+	Reaches       []int       `yaml:"reaches"`  // ports
+	Protocol      string      `yaml:"protocol"` // of the ports reaches asks about; any when empty
 	AtLeast       any         `yaml:"at_least"`
 	Below         any         `yaml:"below"`
 	OlderThanDays *int        `yaml:"older_than_days"`
@@ -123,7 +124,7 @@ func (c *Condition) compare(v any, now time.Time) Truth {
 	case c.Contains != "":
 		return truth(slices.Contains(model.Strings(one, c.Property), c.Contains))
 	case c.Reaches != nil:
-		return truth(Reaches(model.Strings(one, c.Property), c.Reaches))
+		return truth(reaches(model.Strings(one, c.Property), c.Reaches, c.Protocol))
 	case c.AtLeast != nil:
 		return compareOrder(v, c.AtLeast, func(a, b float64) bool { return a >= b })
 	case c.Below != nil:
@@ -179,7 +180,25 @@ func compareOrder(v, limit any, ok func(a, b float64) bool) Truth {
 
 // Reaches reports whether an open port entry covers one of the ports. An entry
 // that can not be read counts as covering it.
-func Reaches(open []string, ports []int) bool {
+func Reaches(open []string, ports []int) bool { return reaches(open, ports, "") }
+
+func reaches(open []string, ports []int, protocol string) bool {
+	ranges := make([]PortRange, len(ports))
+	for i, p := range ports {
+		ranges[i] = PortRange{From: p, To: p, Protocol: protocol}
+	}
+	return ReachesRange(open, ranges)
+}
+
+// PortRange is a run of ports, both ends included, over one protocol or, when
+// that is empty, any.
+type PortRange struct {
+	From, To int
+	Protocol string
+}
+
+// ReachesRange is Reaches for runs of ports.
+func ReachesRange(open []string, ports []PortRange) bool {
 	for _, entry := range open {
 		if entry == "all" {
 			return true
@@ -201,7 +220,7 @@ func Reaches(open []string, ports []int) bool {
 			return true
 		}
 		for _, p := range ports {
-			if from <= p && p <= to {
+			if from <= p.To && p.From <= to && (p.Protocol == "" || strings.EqualFold(protocol, p.Protocol)) {
 				return true
 			}
 		}
@@ -266,6 +285,12 @@ func checkConditions(conditions []Condition, allowKnown bool) error {
 
 func (c *Condition) check(allowKnown bool) error {
 	ops := c.operators()
+	switch {
+	case c.Protocol != "" && c.Reaches == nil:
+		return errors.New("protocol goes with reaches")
+	case c.Protocol != "" && c.Protocol != "tcp" && c.Protocol != "udp":
+		return errors.New("protocol is tcp or udp")
+	}
 	if c.Any != nil {
 		if c.Property != "" || len(ops) > 0 {
 			return errors.New("a condition with any can hold nothing else")

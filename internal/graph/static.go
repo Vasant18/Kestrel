@@ -20,11 +20,12 @@ func (e *evaluator) static(set []rules.StaticRule) {
 		unknown[i] = map[string][]string{}
 	}
 	unscanned := map[string][]string{} // scan status to names
+	behind := balancers(e.g)
 	for _, node := range e.g.NodesOfType(model.NodeContainer, model.NodeWorkload) {
 		if isStub(node) {
 			continue
 		}
-		c := inspect(e.g, node)
+		c := inspect(e.g, node, behind)
 		if status := model.String(node.Properties, model.PropCVEScan); status != model.CVEScanOK {
 			status = cmp.Or(status, "not run")
 			unscanned[status] = append(unscanned[status], c.name)
@@ -69,7 +70,7 @@ type container struct {
 	secretName     string
 }
 
-func inspect(g *Graph, node model.Node) container {
+func inspect(g *Graph, node model.Node, behind map[string]string) container {
 	p := node.Properties
 	c := container{
 		node:    node,
@@ -81,10 +82,8 @@ func inspect(g *Graph, node model.Node) container {
 	if node.Type == model.NodeWorkload {
 		c.from = "beyond its cluster"
 	}
-	for _, e := range g.In(node.ID, model.EdgeExposes) {
-		if model.String(e.Properties, model.PropScope) == model.ScopeInternet {
-			c.from = "the internet"
-		}
+	if behind[node.ID] != "" || fromInternet(g, node.ID) {
+		c.from = "the internet"
 	}
 	// Out is sorted by destination, so the first edge seen is the first by id.
 	for _, e := range g.Out(node.ID) {

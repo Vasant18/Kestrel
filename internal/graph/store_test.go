@@ -242,7 +242,7 @@ func TestUpgradeFromVersionOne(t *testing.T) {
 		t.Errorf("alerts = %+v, %v", alerts, err)
 	}
 	s.Close()
-	s = open(t, path) // the second time it is a version 2 database
+	s = open(t, path) // the second time it is a database of this version
 
 	// The host is the same one, whose id was not known then.
 	save(t, s, DefaultWorkspace, dockerScan("real"))
@@ -284,6 +284,12 @@ func TestAlerts(t *testing.T) {
 	}
 	if got, err := s.Alerts(ctx, "elsewhere", 0); err != nil || got != nil {
 		t.Errorf("another workspace's alerts = %v, %v", got, err)
+	}
+	// A flood in one workspace does not push out the alerts of another.
+	for range 5 {
+		if err := s.SaveAlert(ctx, "loud", model.EnrichedAlert{RuleID: "x"}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, tt := range []struct {
 		limit int
@@ -331,13 +337,16 @@ func TestRefusals(t *testing.T) {
 		make       func(t *testing.T, path string)
 	}{
 		{"newer schema", "newer", func(t *testing.T, path string) {
-			raw(t, path, "CREATE TABLE scans (x); PRAGMA user_version = 3")
+			raw(t, path, "CREATE TABLE scans (x); PRAGMA user_version = 4")
 		}},
 		{"another program's database", "not a Kestrel database", func(t *testing.T, path string) {
 			raw(t, path, "CREATE TABLE users (x)")
 		}},
 		{"another program's database at the same version", "not a Kestrel database", func(t *testing.T, path string) {
 			raw(t, path, "CREATE TABLE users (x); PRAGMA user_version = 2")
+		}},
+		{"another program's database at this version", "not a Kestrel database", func(t *testing.T, path string) {
+			raw(t, path, "CREATE TABLE users (x); PRAGMA user_version = 3")
 		}},
 		{"another program's database at an older version", "not a Kestrel database", func(t *testing.T, path string) {
 			raw(t, path, "CREATE TABLE users (x); PRAGMA user_version = 1")

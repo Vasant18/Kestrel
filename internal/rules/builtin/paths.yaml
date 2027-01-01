@@ -1,0 +1,149 @@
+# Attack paths across sources. A path starts on the internet, at a leaked key or
+# at somebody outside the account, and ends at data or at control.
+#
+# Where a rule asks that a property is known, some provider never gives it: Azure
+# and Google Cloud do not say who signs in with a second factor. Without that
+# every evaluation of theirs would be incomplete. A collector that could not read
+# what it does give says so in its scan.
+path_rules:
+  - id: PATH-001
+    severity: CRITICAL
+    title: "Vulnerable resource on the internet can reach sensitive data"
+    why: "Whoever breaks into it can use its identity to read the data."
+    path:
+      - {node: [INTERNET]}
+      - {edge: [EXPOSES, ROUTES_TO], node: [MACHINE, WORKLOAD, FUNCTION, CONTAINER], hops: 3}
+      - {has: {edge: HAS_CVE, where: [{property: severity, at_least: HIGH}]}}
+      - {edge: [RUNS_AS, CAN_ASSUME, CAN_ESCAPE], node: [IDENTITY], hops: 5}
+      - {edge: [CAN_READ], node: [BUCKET, DATABASE, QUEUE, SECRET_STORE]}
+      - {edge: [HOLDS_DATA], node: [DATA_CLASS]}
+    fix: "Update the vulnerable packages, and limit what the identity can read to what it needs."
+
+  - id: PATH-002
+    severity: HIGH
+    title: "Vulnerable resource on the internet can read a data store"
+    why: "Whoever breaks into it can use its identity to read the store. What the store holds is not part of this rule."
+    path:
+      - {node: [INTERNET]}
+      - {edge: [EXPOSES, ROUTES_TO], node: [MACHINE, WORKLOAD, FUNCTION, CONTAINER], hops: 3}
+      - {has: {edge: HAS_CVE, where: [{property: severity, at_least: CRITICAL}]}}
+      - {edge: [RUNS_AS, CAN_ASSUME, CAN_ESCAPE], node: [IDENTITY], hops: 5}
+      - {edge: [CAN_READ], node: [BUCKET, DATABASE, QUEUE, SECRET_STORE]}
+    fix: "Update the vulnerable packages, and limit what the identity can read to what it needs."
+
+  - id: PATH-003
+    severity: CRITICAL
+    title: "Vulnerable resource on the internet can take over the account or cluster"
+    why: "Whoever breaks into it can become an administrator."
+    path:
+      - {node: [INTERNET]}
+      - {edge: [EXPOSES, ROUTES_TO], node: [MACHINE, WORKLOAD, FUNCTION, CONTAINER], hops: 3}
+      - {has: {edge: HAS_CVE, where: [{property: severity, at_least: HIGH}]}}
+      - {edge: [RUNS_AS, CAN_ASSUME, CAN_ESCAPE], node: [IDENTITY], hops: 5}
+      - {edge: [CONTROLS], node: [ACCOUNT, CLUSTER]}
+    fix: "Update the vulnerable packages, and take the administrator rights away from the identity."
+
+  - id: PATH-004
+    severity: HIGH
+    title: "Resource on the internet runs with administrator rights"
+    why: "One mistake in what it runs gives an attacker the whole account or cluster."
+    path:
+      - {node: [INTERNET]}
+      - {edge: [EXPOSES, ROUTES_TO], node: [MACHINE, WORKLOAD, FUNCTION, CONTAINER], hops: 3}
+      - {edge: [RUNS_AS, CAN_ASSUME, CAN_ESCAPE], node: [IDENTITY], hops: 5}
+      - {edge: [CONTROLS], node: [ACCOUNT, CLUSTER]}
+    fix: "Give the resource an identity with only the rights it uses."
+
+  - id: PATH-005
+    severity: CRITICAL
+    title: "Exposed container can take over its machine and use the machine's cloud identity"
+    why: "The container's settings let it out of its isolation, and the machine's identity can read stores or control the account."
+    path:
+      - {node: [INTERNET]}
+      - {edge: [EXPOSES, ROUTES_TO], node: [WORKLOAD, CONTAINER], hops: 3}
+      - {edge: [CAN_ESCAPE], node: [MACHINE]}
+      - {edge: [RUNS_AS, CAN_ASSUME], node: [IDENTITY], hops: 4}
+      - {edge: [CAN_READ, CONTROLS], node: [BUCKET, DATABASE, QUEUE, SECRET_STORE, ACCOUNT, CLUSTER]}
+    fix: "Run the container without privileges and without paths of the machine, and give the machine a smaller role."
+
+  - id: PATH-006
+    severity: CRITICAL
+    title: "Data store that is open to anyone holds sensitive data"
+    why: "It lets people in without a sign-in."
+    path:
+      - {node: [BUCKET, DATABASE, QUEUE], where: [{property: public, is: true}]}
+      - {edge: [HOLDS_DATA], node: [DATA_CLASS]}
+    fix: "Turn off public access to the store, then treat the data as disclosed."
+
+  - id: PATH-007
+    severity: HIGH
+    title: "Key left in a resource opens a data store or the account"
+    why: "Anyone who can read the settings of the resource can use the key from anywhere."
+    path:
+      - {node: [MACHINE, WORKLOAD, FUNCTION, CONTAINER, IMAGE, ACCOUNT]}
+      - {edge: [HAS_SECRET], node: [SECRET]}
+      - {edge: [OPENS_SECRET], node: [IDENTITY]}
+      - {edge: [CAN_ASSUME, CAN_READ, CONTROLS], node: [BUCKET, DATABASE, QUEUE, SECRET_STORE, ACCOUNT, CLUSTER], hops: 4}
+    fix: "Turn the key off, and give the resource an identity of its own instead of a key."
+
+  - id: PATH-008
+    severity: CRITICAL
+    title: "Key left in code opens a data store or the account"
+    why: "Everyone who has ever had a copy of the code has the key."
+    path:
+      - {node: [REPOSITORY]}
+      - {edge: [HAS_SECRET], node: [SECRET]}
+      - {edge: [OPENS_SECRET], node: [IDENTITY]}
+      - {edge: [CAN_ASSUME, CAN_READ, CONTROLS], node: [BUCKET, DATABASE, QUEUE, SECRET_STORE, ACCOUNT, CLUSTER], hops: 4}
+    fix: "Turn the key off. Removing it from the code is not enough, because the history keeps it."
+
+  - id: PATH-009
+    severity: HIGH
+    title: "Somebody outside the account can become an administrator"
+    why: "The security of this account is then only as good as that of the other one."
+    path:
+      - {node: [IDENTITY], where: [{property: external, known: true}, {property: external, is: true}, {property: identity_kind, not: service}]}
+      - {edge: [CAN_ASSUME], node: [IDENTITY], hops: 4}
+      - {edge: [CONTROLS], node: [ACCOUNT, CLUSTER]}
+    fix: "Remove the trust, or give the role only the rights the other side needs and ask for an external id."
+
+  - id: PATH-010
+    severity: HIGH
+    title: "Somebody outside the account can read sensitive data"
+    why: "The data leaves the control of this account."
+    path:
+      - {node: [IDENTITY], where: [{property: external, known: true}, {property: external, is: true}, {property: identity_kind, not: service}]}
+      - {edge: [CAN_ASSUME, CAN_READ], node: [BUCKET, DATABASE, QUEUE, SECRET_STORE], hops: 4}
+      - {edge: [HOLDS_DATA], node: [DATA_CLASS]}
+    fix: "Remove the access, or confirm that the other side should have it and record an exception."
+
+  - id: PATH-011
+    severity: HIGH
+    title: "Administrator can sign in with a password only"
+    why: "One stolen password gives the whole account."
+    path:
+      - {node: [IDENTITY], where: [{property: console_access, known: true}, {property: mfa, known: true}, {property: console_access, is: true}, {property: mfa, is: false}]}
+      - {edge: [CONTROLS], node: [ACCOUNT, CLUSTER]}
+    fix: "Require a second factor for this user."
+
+  - id: PATH-012
+    severity: HIGH
+    title: "AI service on the internet can reach sensitive data"
+    why: "What the service can read can be drawn out through its prompts or its model."
+    path:
+      - {node: [INTERNET]}
+      - {edge: [EXPOSES, ROUTES_TO], node: [AI_SERVICE, MACHINE, WORKLOAD, FUNCTION, CONTAINER], hops: 3, where: [{property: ai, known: true}, {property: ai, is: true}]}
+      - {edge: [RUNS_AS, CAN_ASSUME, CAN_ESCAPE], node: [IDENTITY], hops: 5}
+      - {edge: [CAN_READ], node: [BUCKET, DATABASE, QUEUE, SECRET_STORE]}
+      - {edge: [HOLDS_DATA], node: [DATA_CLASS]}
+    fix: "Put the service behind sign-in, and limit its identity to the data it needs."
+
+  - id: PATH-013
+    severity: HIGH
+    title: "Resource on the internet can give itself more rights"
+    why: "Its identity has a permission that can be turned into others."
+    path:
+      - {node: [INTERNET]}
+      - {edge: [EXPOSES, ROUTES_TO], node: [MACHINE, WORKLOAD, FUNCTION, CONTAINER], hops: 3}
+      - {edge: [RUNS_AS, CAN_ASSUME, CAN_ESCAPE], node: [IDENTITY], hops: 5, where: [{property: escalates, is: true}]}
+    fix: "Take away the permissions listed under escalation on the identity."

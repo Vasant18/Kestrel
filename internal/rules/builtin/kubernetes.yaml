@@ -1,0 +1,569 @@
+# Kubernetes settings. Rules marked admission also judge a pod before it is
+# created, so they ask only what the pod's own specification says.
+posture_rules:
+  - id: KUBE-WL-001
+    severity: HIGH
+    category: kubernetes
+    title: "Container is privileged"
+    why: "A privileged container can take over the node it runs on."
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: privileged, is: true}
+    fix: "Remove securityContext.privileged and the capability SYS_ADMIN; add only the capabilities the program needs."
+    controls: {cis-kubernetes-1.12.0: ["5.2.2"], pci-dss-4.0: ["2.2.6"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-WL-002
+    severity: HIGH
+    category: kubernetes
+    title: "Pod shares the node's process namespace"
+    why: "Its processes can see and signal every process of the node."
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: host_pid, is: true}
+    fix: "Remove hostPID."
+    controls: {cis-kubernetes-1.12.0: ["5.2.3"], pci-dss-4.0: ["2.2.6"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-WL-003
+    severity: MEDIUM
+    category: kubernetes
+    title: "Pod shares the node's IPC namespace"
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: k8s_host_ipc, is: true}
+    fix: "Remove hostIPC."
+    controls: {cis-kubernetes-1.12.0: ["5.2.4"], pci-dss-4.0: ["2.2.6"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-WL-004
+    severity: MEDIUM
+    category: kubernetes
+    title: "Pod uses the node's network"
+    why: "It can reach what listens on the node's loopback address and is not limited by network policies."
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: host_network, is: true}
+    fix: "Remove hostNetwork and publish the ports with a Service."
+    controls: {cis-kubernetes-1.12.0: ["5.2.5"], pci-dss-4.0: ["2.2.6"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-WL-005
+    severity: HIGH
+    category: kubernetes
+    title: "Container mounts a sensitive directory of the node"
+    why: "The node's system files or its container runtime socket give control of the node."
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: k8s_sensitive_host_path, is: true}
+    fix: "Remove the hostPath volume, or mount a narrow directory read-only."
+    controls: {cis-kubernetes-1.12.0: ["5.2.11"], pci-dss-4.0: ["2.2.6"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-WL-006
+    severity: MEDIUM
+    category: kubernetes
+    title: "Pod mounts a directory of the node"
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: k8s_host_path, is: true}
+    fix: "Use a volume type that does not depend on the node, such as a persistent volume claim or emptyDir."
+    controls: {cis-kubernetes-1.12.0: ["5.2.11"], pci-dss-4.0: ["2.2.6"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-WL-007
+    severity: HIGH
+    category: kubernetes
+    title: "Container adds a capability beyond the baseline standard"
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: k8s_unsafe_capabilities, is: true}
+    fix: "Remove the added capabilities, or add only ones the Pod Security baseline allows."
+    controls: {cis-kubernetes-1.12.0: ["5.2.9"], pci-dss-4.0: ["2.2.6"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-WL-008
+    severity: MEDIUM
+    category: kubernetes
+    title: "Container processes can gain more privileges"
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: k8s_privilege_escalation, is: true}
+    fix: "Set securityContext.allowPrivilegeEscalation to false in every container."
+    controls: {cis-kubernetes-1.12.0: ["5.2.6"], pci-dss-4.0: ["2.2.6"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-WL-009
+    severity: MEDIUM
+    category: kubernetes
+    title: "Container is set to run as root"
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: is_root, is: true}
+    fix: "Set runAsUser to a user that is not 0 and runAsNonRoot to true."
+    controls: {cis-kubernetes-1.12.0: ["5.2.7"], pci-dss-4.0: ["2.2.6"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-WL-010
+    severity: MEDIUM
+    category: kubernetes
+    title: "Nothing keeps the container from running as root"
+    why: "The image decides which user runs."
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: k8s_run_as_non_root, is: false}
+    fix: "Set securityContext.runAsNonRoot to true, with a numeric runAsUser if the image's user is a name."
+    controls: {cis-kubernetes-1.12.0: ["5.2.7"], pci-dss-4.0: ["2.2.6"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-WL-011
+    severity: LOW
+    category: kubernetes
+    title: "Container can open raw network sockets"
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: k8s_net_raw, is: true}
+    fix: "Drop the capability NET_RAW, or all capabilities."
+    controls: {cis-kubernetes-1.12.0: ["5.2.8"], pci-dss-4.0: ["2.2.6"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-WL-012
+    severity: LOW
+    category: kubernetes
+    title: "Container keeps its default capabilities"
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: k8s_drops_all_capabilities, is: false}
+    fix: "Set securityContext.capabilities.drop to [ALL] and add back what is needed."
+    controls: {cis-kubernetes-1.12.0: ["5.2.9"], pci-dss-4.0: ["2.2.6"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-WL-013
+    severity: MEDIUM
+    category: kubernetes
+    title: "System calls are not filtered"
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: k8s_seccomp, in: [unset, Unconfined]}
+    fix: "Set securityContext.seccompProfile.type to RuntimeDefault."
+    controls: {cis-kubernetes-1.12.0: ["5.6.2"], pci-dss-4.0: ["2.2.6"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-WL-014
+    severity: LOW
+    category: kubernetes
+    title: "Root file system of a container can be written"
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: k8s_read_only_root_fs, is: false}
+    fix: "Set securityContext.readOnlyRootFilesystem to true and mount volumes where the program writes."
+    controls: {cis-kubernetes-1.12.0: ["5.6.3"], pci-dss-4.0: ["2.2.6"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-WL-015
+    severity: MEDIUM
+    category: kubernetes
+    title: "Container takes a port of the node"
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: k8s_host_ports, matches: ["*"]}
+    fix: "Remove hostPort and publish the port with a Service."
+    controls: {cis-kubernetes-1.12.0: ["5.2.12"], pci-dss-4.0: ["2.2.6"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-WL-016
+    severity: HIGH
+    category: kubernetes
+    title: "Windows container runs as a host process"
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: k8s_host_process, is: true}
+    fix: "Remove windowsOptions.hostProcess."
+    controls: {cis-kubernetes-1.12.0: ["5.2.10"], pci-dss-4.0: ["2.2.6"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-WL-017
+    severity: MEDIUM
+    category: kubernetes
+    title: "Pod loosens the protection of the kernel"
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {any: [{property: k8s_apparmor_unconfined, is: true}, {property: k8s_selinux_custom, is: true}, {property: k8s_proc_unmasked, is: true}, {property: k8s_unsafe_sysctls, is: true}]}
+    fix: "Remove the Unconfined AppArmor profile, the SELinux user, role and type, procMount and sysctls that are not safe."
+    controls: {pci-dss-4.0: ["2.2.6"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-WL-018
+    severity: LOW
+    category: kubernetes
+    title: "Probe or hook connects to another host"
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: k8s_probe_host, is: true}
+    fix: "Remove the host field of the probe or hook."
+    controls: {pci-dss-4.0: ["2.2.6"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-WL-019
+    severity: LOW
+    category: compute
+    title: "Container has no memory limit"
+    why: "One workload can use up the node and stop the others."
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: k8s_memory_limit, is: false}
+    fix: "Set resources.limits.memory."
+
+  - id: KUBE-WL-020
+    severity: LOW
+    category: compute
+    title: "Container has no CPU limit"
+    resource: WORKLOAD
+    provider: kubernetes
+    where:
+      - {property: k8s_cpu_limit, is: false}
+    fix: "Set resources.limits.cpu, or record why the workload has none."
+
+  - id: KUBE-WL-021
+    severity: LOW
+    category: compute
+    title: "Container has no liveness or readiness probe"
+    resource: WORKLOAD
+    provider: kubernetes
+    applies:
+      - {property: k8s_batch, is: false}
+    where:
+      - {any: [{property: k8s_liveness_probe, is: false}, {property: k8s_readiness_probe, is: false}]}
+    fix: "Add a livenessProbe and a readinessProbe."
+
+  - id: KUBE-WL-022
+    severity: MEDIUM
+    category: supply-chain
+    title: "Image has no tag or the tag latest"
+    why: "What runs can change without any change in the cluster."
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: k8s_mutable_tag, is: true}
+    fix: "Name the image with a version tag, or better with its digest."
+    controls: {pci-dss-4.0: ["2.2.6"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-WL-023
+    severity: HIGH
+    category: secrets
+    title: "Credential is written into the pod specification"
+    why: "Everyone who can read the workload can read it."
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: k8s_literal_secret, is: true}
+    fix: "Move the value into a Secret or an external store, mount it as a file, and change the value."
+    controls: {pci-dss-4.0: ["8.6.2"], soc2: ["CC6.1"], iso-27001-2022: ["A.5.17"], nist-csf-2.0: ["PR.AA-01"]}
+
+  - id: KUBE-WL-024
+    severity: LOW
+    category: secrets
+    title: "Secret is handed over in environment variables"
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: k8s_secret_env, is: true}
+    fix: "Mount the Secret as a file."
+    controls: {cis-kubernetes-1.12.0: ["5.4.1"], soc2: ["CC6.1"], iso-27001-2022: ["A.5.17"]}
+
+  - id: KUBE-WL-025
+    severity: MEDIUM
+    category: identity
+    title: "Pod gets a token of the default service account"
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    applies:
+      - {property: k8s_default_account, is: true}
+    where:
+      - {property: k8s_token_mounted, is: true}
+    fix: "Give the workload a service account of its own, or set automountServiceAccountToken to false."
+    controls: {cis-kubernetes-1.12.0: ["5.1.5", "5.1.6"], pci-dss-4.0: ["7.2.5"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: KUBE-WL-026
+    severity: LOW
+    category: kubernetes
+    title: "Workload is in the default namespace"
+    resource: WORKLOAD
+    provider: kubernetes
+    admission: true
+    where:
+      - {property: k8s_namespace, is: default}
+    fix: "Put the workload in a namespace of its own."
+    controls: {cis-kubernetes-1.12.0: ["5.6.4"]}
+
+  - id: KUBE-WL-027
+    severity: MEDIUM
+    category: network
+    title: "Workload reachable from outside has no network policy"
+    resource: WORKLOAD
+    provider: kubernetes
+    applies:
+      - {property: internet_exposed, is: true}
+    where:
+      - {property: network_policy, is: false}
+    fix: "Add a NetworkPolicy that allows only the traffic the workload needs."
+    controls: {pci-dss-4.0: ["1.2.1", "1.4.1"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.22"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: KUBE-NS-001
+    severity: MEDIUM
+    category: network
+    title: "Namespace has no default deny network policy"
+    why: "Every pod of the cluster can connect to a pod that no policy selects."
+    resource: NAMESPACE
+    provider: kubernetes
+    applies:
+      - {property: k8s_system, is: false}
+    where:
+      - {property: k8s_default_deny, is: false}
+    fix: "Add a NetworkPolicy with an empty podSelector that denies incoming traffic, and allow what is needed."
+    controls: {pci-dss-4.0: ["1.2.1", "1.4.1"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.22"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: KUBE-NS-002
+    severity: MEDIUM
+    category: kubernetes
+    title: "Namespace enforces no Pod Security standard"
+    resource: NAMESPACE
+    provider: kubernetes
+    applies:
+      - {property: k8s_system, is: false}
+    where:
+      - {property: k8s_enforced_level, in: [none, privileged]}
+    fix: "Label the namespace with pod-security.kubernetes.io/enforce: baseline or restricted."
+    controls: {pci-dss-4.0: ["2.2.1"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-CL-001
+    severity: MEDIUM
+    category: kubernetes
+    title: "Nothing can refuse a dangerous pod"
+    resource: CLUSTER
+    provider: kubernetes
+    where:
+      - {property: k8s_admission, is: false}
+    fix: "Turn on Pod Security admission for the namespaces, or install an admission policy."
+    controls: {cis-kubernetes-1.12.0: ["5.2.1"], pci-dss-4.0: ["2.2.1"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: KUBE-RBAC-001
+    severity: HIGH
+    category: identity
+    title: "Identity has full control of the cluster"
+    resource: IDENTITY
+    provider: kubernetes
+    applies:
+      - {property: k8s_system, is: false}
+    where:
+      - {property: admin, is: true}
+    fix: "Bind a role with only the rights it uses, and remove the binding to cluster-admin."
+    controls: {cis-kubernetes-1.12.0: ["5.1.1"], pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: KUBE-RBAC-002
+    severity: CRITICAL
+    category: identity
+    title: "Callers that have not signed in have rights in the cluster"
+    why: "Anyone who can reach the API server has these rights."
+    resource: IDENTITY
+    provider: kubernetes
+    applies:
+      - {property: identity_kind, is: everyone}
+    where:
+      - {property: k8s_granted, is: true}
+    fix: "Remove the bindings to system:anonymous and system:unauthenticated."
+    controls: {pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: KUBE-RBAC-003
+    severity: HIGH
+    category: identity
+    title: "Every signed-in caller has rights beyond the defaults"
+    resource: IDENTITY
+    provider: kubernetes
+    applies:
+      - {property: identity_kind, is: any_signed_in}
+    where:
+      - {property: k8s_granted, is: true}
+    fix: "Remove the bindings to system:authenticated, and bind the groups that need the rights."
+    controls: {pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: KUBE-RBAC-004
+    severity: MEDIUM
+    category: identity
+    title: "Role with every verb on every resource"
+    resource: IDENTITY
+    provider: kubernetes
+    applies:
+      - {property: k8s_system, is: false}
+      - {property: admin, is: false}
+    where:
+      - {property: k8s_wildcard, is: true}
+    fix: "Name the verbs and resources the identity needs instead of *."
+    controls: {cis-kubernetes-1.12.0: ["5.1.3"], pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: KUBE-RBAC-005
+    severity: MEDIUM
+    category: identity
+    title: "Identity can read secrets"
+    resource: IDENTITY
+    provider: kubernetes
+    applies:
+      - {property: k8s_system, is: false}
+      - {property: admin, is: false}
+    where:
+      - {property: k8s_reads_secrets, is: true}
+    fix: "Take get, list and watch on secrets away, or limit them to named secrets."
+    controls: {cis-kubernetes-1.12.0: ["5.1.2"], pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: KUBE-RBAC-006
+    severity: HIGH
+    category: identity
+    title: "Identity can give itself more rights"
+    resource: IDENTITY
+    provider: kubernetes
+    applies:
+      - {property: k8s_system, is: false}
+      - {property: admin, is: false}
+    where:
+      - {any: [{property: escalation, contains: bind}, {property: escalation, contains: escalate}, {property: escalation, contains: impersonate}]}
+    fix: "Take away the verbs bind, escalate and impersonate."
+    controls: {cis-kubernetes-1.12.0: ["5.1.8"], pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: KUBE-RBAC-007
+    severity: LOW
+    category: identity
+    title: "Identity can create pods"
+    why: "A new pod can use any service account and secret of its namespace."
+    resource: IDENTITY
+    provider: kubernetes
+    applies:
+      - {property: k8s_system, is: false}
+      - {property: admin, is: false}
+    where:
+      - {property: k8s_creates_pods, is: true}
+    fix: "Take the right to create pods and workloads away where it is not used."
+    controls: {cis-kubernetes-1.12.0: ["5.1.4"], pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: KUBE-RBAC-008
+    severity: HIGH
+    category: identity
+    title: "Identity can reach the kubelet through the node proxy"
+    why: "It runs commands in any pod, past audit and admission."
+    resource: IDENTITY
+    provider: kubernetes
+    applies:
+      - {property: k8s_system, is: false}
+      - {property: admin, is: false}
+    where:
+      - {property: k8s_nodes_proxy, is: true}
+    fix: "Take nodes/proxy away."
+    controls: {cis-kubernetes-1.12.0: ["5.1.10"], pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: KUBE-RBAC-009
+    severity: HIGH
+    category: identity
+    title: "Identity can change admission webhooks"
+    resource: IDENTITY
+    provider: kubernetes
+    applies:
+      - {property: k8s_system, is: false}
+      - {property: admin, is: false}
+    where:
+      - {property: escalation, contains: webhook-write}
+    fix: "Take away create, update and patch on webhook configurations."
+    controls: {cis-kubernetes-1.12.0: ["5.1.12"], pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: KUBE-RBAC-010
+    severity: MEDIUM
+    category: identity
+    title: "Identity can create persistent volumes"
+    why: "A volume can be a directory of a node."
+    resource: IDENTITY
+    provider: kubernetes
+    applies:
+      - {property: k8s_system, is: false}
+      - {property: admin, is: false}
+    where:
+      - {property: escalation, contains: persistentvolume-create}
+    fix: "Take away create on persistentvolumes."
+    controls: {cis-kubernetes-1.12.0: ["5.1.9"], pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: KUBE-RBAC-011
+    severity: HIGH
+    category: identity
+    title: "Identity can approve certificate requests"
+    resource: IDENTITY
+    provider: kubernetes
+    applies:
+      - {property: k8s_system, is: false}
+      - {property: admin, is: false}
+    where:
+      - {property: escalation, contains: csr-approve}
+    fix: "Take away the update of certificatesigningrequests/approval."
+    controls: {cis-kubernetes-1.12.0: ["5.1.11"], pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: KUBE-RBAC-012
+    severity: HIGH
+    category: identity
+    title: "Identity can create tokens of a stronger service account"
+    resource: IDENTITY
+    provider: kubernetes
+    applies:
+      - {property: k8s_system, is: false}
+      - {property: admin, is: false}
+    where:
+      - {property: escalation, contains: token-create}
+    fix: "Take away create on serviceaccounts/token, or limit it to named accounts."
+    controls: {cis-kubernetes-1.12.0: ["5.1.13"], pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: KUBE-RBAC-013
+    severity: MEDIUM
+    category: identity
+    title: "Default service account has rights"
+    resource: IDENTITY
+    provider: kubernetes
+    applies:
+      - {property: k8s_system, is: false}
+      - {property: k8s_default_account, is: true}
+    where:
+      - {property: k8s_granted, is: true}
+    fix: "Remove the bindings of the default service account, and bind an account made for the workload."
+    controls: {cis-kubernetes-1.12.0: ["5.1.5"], pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: KUBE-NET-001
+    severity: MEDIUM
+    category: network
+    title: "Ingress or gateway is reachable without TLS"
+    resource: LOAD_BALANCER
+    provider: kubernetes
+    applies:
+      - {property: native_type, in: [Ingress, Gateway]}
+      - {property: internet_exposed, is: true}
+    where:
+      - {property: k8s_tls, is: false}
+    fix: "Give the ingress a tls section, or every listener of the gateway HTTPS or TLS."
+    controls: {pci-dss-4.0: ["4.2.1"], soc2: ["CC6.7"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-02"]}

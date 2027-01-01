@@ -52,6 +52,9 @@ func Judge(scans []model.Scan, set *rules.Set, at time.Time) (*Graph, *Evaluatio
 	g := Assemble(scans)
 	e := Evaluate(g, set, at)
 	var seen []string
+	if len(scans) == 0 {
+		seen = append(seen, "nothing has been scanned")
+	}
 	for _, s := range scans {
 		prefix := ""
 		if len(scans) > 1 {
@@ -88,7 +91,7 @@ type evaluator struct {
 // Evaluate applies every static, posture and path rule to the graph. Complete is
 // false when something could not be judged, and the warnings then say what.
 func Evaluate(g *Graph, set *rules.Set, at time.Time) *Evaluation {
-	e := &evaluator{g: g, at: at.UTC()}
+	e := &evaluator{g: g, at: at.UTC(), warnings: slices.Clone(g.limits)}
 	e.static(set.Static)
 	for i := range set.Posture {
 		e.posture(&set.Posture[i])
@@ -143,7 +146,7 @@ func (e *evaluator) posture(r *rules.PostureRule) {
 	var unknown []string
 	missing := ""
 	for _, n := range e.g.NodesOfType(r.Resource) {
-		if isStub(n) || r.Provider != "" && providerOf(n) != r.Provider {
+		if isStub(n) || r.Provider != "" && providerOf(n) != r.Provider && !scannedAsHost(r, n) {
 			continue
 		}
 		answer, property := JudgePosture(r, n, e.at)
@@ -166,6 +169,12 @@ func (e *evaluator) posture(r *rules.PostureRule) {
 		e.warn("%s could not be judged for %s: %s is not known", r.ID, names(unknown), missing)
 	}
 	e.checks = append(e.checks, check)
+}
+
+// scannedAsHost lets the rules for hosts judge a machine that a cloud describes
+// too: the node of both keeps the cloud as its provider.
+func scannedAsHost(r *rules.PostureRule, n model.Node) bool {
+	return r.Provider == model.SourceHost && model.Bool(n.Properties, model.PropHostScanned)
 }
 
 // Verdict is the result of one rule for one resource.

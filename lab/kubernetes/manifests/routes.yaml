@@ -1,0 +1,56 @@
+# A gateway in one namespace sends traffic to a workload in another, which the
+# reference grant allows. The address is one reserved for documentation.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: edge
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: behind
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: front, namespace: edge}
+spec:
+  gatewayClassName: none
+  listeners:
+    - {name: http, port: 80, protocol: HTTP, allowedRoutes: {namespaces: {from: Same}}}
+status:
+  addresses: [{value: 203.0.113.9}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: app, namespace: edge}
+spec:
+  parentRefs: [{name: front}]
+  rules:
+    - backendRefs: [{name: app, namespace: behind, port: 80}]
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata: {name: from-edge, namespace: behind}
+spec:
+  from: [{group: gateway.networking.k8s.io, kind: HTTPRoute, namespace: edge}]
+  to: [{group: "", kind: Service}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: app, namespace: behind}
+spec:
+  selector:
+    matchLabels: {app: app}
+  template:
+    metadata:
+      labels: {app: app}
+    spec:
+      containers:
+        - {name: app, image: "busybox:1.37", command: [sleep, "86400"]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: app, namespace: behind}
+spec:
+  selector: {app: app}
+  ports: [{port: 80}]

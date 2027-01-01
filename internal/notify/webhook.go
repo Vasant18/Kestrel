@@ -98,8 +98,15 @@ func (w *Webhook) SendFindings(ctx context.Context, findings []model.Finding) er
 	}
 	lines := []string{head}
 	for _, f := range findings {
-		lines = append(lines, fmt.Sprintf("%s %s %s: %s", clean(f.Severity, 16), clean(f.RuleID, 32),
-			clean(f.Title, maxTitle), clean(f.Description, maxText)))
+		mark := ""
+		switch {
+		case f.Accepted != "":
+			mark = " (accepted)"
+		case f.Conditional:
+			mark = " (conditional)"
+		}
+		lines = append(lines, fmt.Sprintf("%s %s %s%s: %s", clean(f.Severity, 16), clean(f.RuleID, 32),
+			clean(f.Title, maxTitle), mark, clean(f.Description, maxText)))
 	}
 	// Last, because what does not fit is cut from the end.
 	for _, warning := range w.Warnings {
@@ -112,22 +119,24 @@ func (w *Webhook) SendAlert(ctx context.Context, a model.EnrichedAlert) error {
 	if w.kind == kindJSON {
 		return w.post(ctx, alertDocument{Kind: "alert", SchemaVersion: 1, Alert: a})
 	}
-	name := a.Event.ContainerName
-	if name == "" {
-		name = model.ShortID(a.Event.ContainerID)
+	lines := []string{fmt.Sprintf("Kestrel: %s %s %s", clean(a.Severity, 16), clean(a.RuleID, 32), clean(a.Message, maxText))}
+	if a.Activity != nil {
+		lines = append(lines, "time: "+a.Activity.Time.UTC().Format(time.RFC3339))
+		lines = append(lines, activityLines(a)...)
+	} else {
+		name := a.Event.ContainerName
+		if name == "" {
+			name = model.ShortID(a.Event.ContainerID)
+		}
+		if name == "" {
+			name = "host"
+		}
+		lines = append(lines, fmt.Sprintf("container: %s  %s", clean(name, maxName), about(a.Event)))
 	}
-	if name == "" {
-		name = "host"
+	if a.Action != "" {
+		lines = append(lines, "kestrel: "+clean(a.Action, maxName))
 	}
-	radius := make([]string, len(a.BlastRadius))
-	for i, tag := range a.BlastRadius {
-		radius[i] = clean(tag, 64)
-	}
-	return w.postText(ctx, []string{
-		fmt.Sprintf("Kestrel: %s %s %s", clean(a.Severity, 16), clean(a.RuleID, 32), clean(a.Message, maxText)),
-		fmt.Sprintf("container: %s  file: %s", clean(name, maxName), clean(a.Event.Filename, maxPath)),
-		"blast radius: " + strings.Join(radius, ", "),
-	})
+	return w.postText(ctx, append(lines, "blast radius: "+radius(a.BlastRadius)))
 }
 
 var (

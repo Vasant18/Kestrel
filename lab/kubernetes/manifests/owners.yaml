@@ -1,0 +1,24 @@
+# Privileged workloads that an exception allows, by the name of their owner.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: node-agent, namespace: shop}
+spec:
+  selector:
+    matchLabels: {app: node-agent}
+  template:
+    metadata:
+      labels: {app: node-agent}
+    spec:
+      containers: [{name: c, image: "busybox:1.37", command: [sleep, "86400"], securityContext: {privileged: true}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: builder, namespace: shop}
+spec:
+  selector:
+    matchLabels: {app: builder}
+  template:
+    metadata:
+      labels: {app: builder}
+    spec:
+      containers: [{name: c, image: "busybox:1.37", command: [sleep, "86400"], securityContext: {privileged: true}}]

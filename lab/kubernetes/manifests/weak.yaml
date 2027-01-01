@@ -1,0 +1,73 @@
+# A workload with the usual mistakes: reachable from outside, privileged, the
+# node's file system mounted, a password written in, and cluster-admin.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shop
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: web
+  namespace: shop
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: shop-web-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - {kind: ServiceAccount, name: web, namespace: shop}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: web}
+  template:
+    metadata:
+      labels: {app: web}
+    spec:
+      serviceAccountName: web
+      containers:
+        - name: web
+          image: busybox:1.37
+          command: [httpd, -f, -p, "8080", -h, /tmp]
+          securityContext:
+            privileged: true
+            runAsUser: 0
+          env:
+            - name: DB_PASSWORD
+              value: lab-only-not-a-real-password
+          volumeMounts:
+            - {name: host, mountPath: /host}
+      volumes:
+        - name: host
+          hostPath: {path: /}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: shop
+spec:
+  type: NodePort
+  selector: {app: web}
+  ports:
+    - {port: 80, targetPort: 8080, nodePort: 30080}
+---
+# Secret names only show with --secret-names; the value must never show.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: database
+  namespace: shop
+stringData:
+  password: lab-only-not-a-real-secret-value

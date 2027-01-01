@@ -323,3 +323,51 @@ func TestADenseGraphEnds(t *testing.T) {
 		t.Errorf("took %s", took)
 	}
 }
+
+// One identity may hold a right over all buckets and one over all databases. The
+// two edges go to the same account and are not the same edge.
+func TestRightsOverTwoTypesInOneAccount(t *testing.T) {
+	x := newEstate(scanned())
+	db := x.node(model.NodeDatabase, "orders", props{model.PropAccount: "1"})
+	account := x.node(model.NodeAccount, "1", props{model.PropAccount: "1"})
+	for _, typ := range []model.NodeType{model.NodeBucket, model.NodeDatabase} {
+		x.b.Link(x.role, model.EdgeCanRead, account, props{model.PropAllOf: string(typ)})
+	}
+	for typ, want := range map[string]string{"BUCKET": x.bucket, "DATABASE": db} {
+		e := judge(t, strings.Replace(toData, "node: [BUCKET]", "node: ["+typ+"]", 1), x.scan())
+		if len(e.Findings) != 1 || !slices.Contains(e.Findings[0].Path, want) {
+			t.Errorf("%s: findings = %+v", typ, e.Findings)
+		}
+	}
+}
+
+// The order of edges is the same on every run, so two edges are never equal.
+func TestEdgesOfOneAccountHaveAnOrder(t *testing.T) {
+	a := edgeKey{from: "x", to: "y", allOf: "BUCKET"}
+	b := edgeKey{from: "x", to: "y", allOf: "DATABASE"}
+	if compareKeys(a, b) >= 0 || compareKeys(b, a) <= 0 {
+		t.Error("two edges that differ in all_of compare as equal")
+	}
+}
+
+// The scan of a host and the scan of a cloud describe one machine. The rules for
+// hosts judge it, and a machine no host scan read is left alone.
+func TestHostRulesJudgeAMachineTheCloudAlsoSees(t *testing.T) {
+	const text = `posture_rules:
+  - {id: H, severity: HIGH, category: host, title: t, resource: MACHINE, provider: host, fix: f, where: [{property: logging, is: false}]}
+`
+	aws, host := newCloud(model.SourceAWS, "1"), newCloud(model.SourceHost, "h")
+	vm := aws.node(model.NodeMachine, "i-1", props{model.PropInstanceID: "aws:i-1", model.PropProvider: "aws"})
+	aws.node(model.NodeMachine, "i-2", props{model.PropInstanceID: "aws:i-2", model.PropProvider: "aws", model.PropLogging: false})
+	host.node(model.NodeMachine, "h", props{model.PropInstanceID: "aws:i-1", model.PropProvider: "host", model.PropHostScanned: true, model.PropLogging: false})
+	e := judge(t, text, aws.scan(), host.scan())
+	if len(e.Findings) != 1 || e.Findings[0].Resource != vm || e.Checks[0].Unknown != 0 {
+		t.Errorf("findings = %+v, checks = %+v", e.Findings, e.Checks)
+	}
+}
+
+func TestNothingScannedIsNotClean(t *testing.T) {
+	if e := judge(t, toData); e.Complete || len(e.Warnings) == 0 {
+		t.Errorf("complete %v, warnings %q", e.Complete, e.Warnings)
+	}
+}

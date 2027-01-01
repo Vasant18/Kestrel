@@ -184,3 +184,44 @@ func TestStaticRulesLeaveStubsAlone(t *testing.T) {
 		t.Errorf("checks %+v, warnings %v", e.Checks, e.Warnings)
 	}
 }
+
+// A service behind a load balancer has no public address of its own.
+func TestAWorkloadBehindALoadBalancerIsExposed(t *testing.T) {
+	for name, tt := range map[string]struct {
+		scope string
+		want  bool
+	}{"internet": {model.ScopeInternet, true}, "network": {model.ScopeNetwork, false}, "internal": {"", false}} {
+		k := newCloud(model.SourceAWS, "1")
+		net := k.internet()
+		outer, inner := k.node(model.NodeLoadBalancer, "outer", nil), k.node(model.NodeLoadBalancer, "inner", nil)
+		web := k.node(model.NodeWorkload, "web", props{model.PropExposed: false, model.PropCVEScan: model.CVEScanOK, model.PropIsRoot: true})
+		secret := k.shared(model.NodeSecret, "secret:env:1", "DB_PASSWORD", props{model.PropEnvName: "DB_PASSWORD"})
+		if tt.scope != "" {
+			k.b.Link(net, model.EdgeExposes, outer, props{model.PropScope: tt.scope})
+		}
+		k.b.Link(outer, model.EdgeRoutesTo, inner, nil)
+		k.b.Link(inner, model.EdgeRoutesTo, outer, nil) // a circle must end
+		k.b.Link(inner, model.EdgeRoutesTo, web, nil)
+		k.b.Link(web, model.EdgeHasSecret, secret, nil)
+		set, err := rules.Builtin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, e := Judge([]model.Scan{k.scan()}, set, at)
+		if got := property(t, g, web, model.PropExposed); got != tt.want {
+			t.Errorf("%s: exposed = %v, want %v", name, got, tt.want)
+		}
+		var found bool
+		for _, f := range e.Findings {
+			if f.RuleID == "TOXIC-003" {
+				found = true
+				if !strings.Contains(f.Description, "reachable from the internet") {
+					t.Errorf("%s: %s", name, f.Description)
+				}
+			}
+		}
+		if found != tt.want {
+			t.Errorf("%s: finding = %v, want %v", name, found, tt.want)
+		}
+	}
+}

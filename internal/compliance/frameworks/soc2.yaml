@@ -1,0 +1,67 @@
+name: soc2
+title: "SOC 2 Trust Services Criteria"
+listed: complete
+note: "Criteria of the 2017 Trust Services Criteria. Descriptions are Kestrel's own."
+partial: true
+controls:
+  - {id: "CC1.1", text: "The organization commits to integrity and ethics"}
+  - {id: "CC1.2", text: "The board oversees internal control independently"}
+  - {id: "CC1.3", text: "Management sets structures, reporting lines and authority"}
+  - {id: "CC1.4", text: "The organization attracts and keeps competent people"}
+  - {id: "CC1.5", text: "People are held to their control duties"}
+  - {id: "CC2.1", text: "Internal control uses relevant, good information"}
+  - {id: "CC2.2", text: "Objectives and duties are communicated inside"}
+  - {id: "CC2.3", text: "Outside parties are told what concerns them"}
+  - {id: "CC3.1", text: "Objectives are clear enough to judge risks against"}
+  - {id: "CC3.2", text: "Risks to the objectives are identified and analysed"}
+  - {id: "CC3.3", text: "The chance of fraud is considered"}
+  - {id: "CC3.4", text: "Changes that affect internal control are assessed"}
+  - {id: "CC4.1", text: "Controls are evaluated to see that they work"}
+  - {id: "CC4.2", text: "Control weaknesses are reported and fixed"}
+  - {id: "CC5.1", text: "Control activities are chosen to reduce risks"}
+  - {id: "CC5.2", text: "General controls over technology are chosen"}
+  - {id: "CC5.3", text: "Controls are carried out through policies and procedures"}
+  - {id: "CC6.1", text: "Logical access is protected by technical measures"}
+  - {id: "CC6.2", text: "Users are registered before access and removed after"}
+  - {id: "CC6.3", text: "Access follows roles and least privilege"}
+  - {id: "CC6.4", text: "Physical access is restricted"}
+  - {id: "CC6.5", text: "Assets are wiped before protection of them ends"}
+  - {id: "CC6.6", text: "Threats from outside the system boundary are blocked"}
+  - {id: "CC6.7", text: "Data in transit and removal of data are restricted"}
+  - {id: "CC6.8", text: "Unauthorized and malicious software is prevented or detected"}
+  - {id: "CC7.1", text: "Weaknesses and configuration changes are detected"}
+  - {id: "CC7.2", text: "The system is monitored for anomalies"}
+  - {id: "CC7.3", text: "Security events are evaluated"}
+  - {id: "CC7.4", text: "Incidents are responded to"}
+  - {id: "CC7.5", text: "Recovery from incidents is carried out"}
+  - {id: "CC8.1", text: "Changes are authorized, tested and approved"}
+  - {id: "CC9.1", text: "Risks of business disruption are reduced"}
+  - {id: "CC9.2", text: "Risks from vendors and partners are managed"}
+  - {id: "A1.1", text: "Capacity is watched and planned"}
+  - {id: "A1.2", text: "Environmental protections, backups and recovery sites are in place"}
+  - {id: "A1.3", text: "Recovery plans are tested"}
+  - {id: "C1.1", text: "Confidential information is identified and kept"}
+  - {id: "C1.2", text: "Confidential information is disposed of"}
+  - {id: "PI1.1", text: "Definitions of data and product quality are provided"}
+  - {id: "PI1.2", text: "Inputs are complete and accurate"}
+  - {id: "PI1.3", text: "Processing is complete, accurate and timely"}
+  - {id: "PI1.4", text: "Outputs are delivered completely and correctly"}
+  - {id: "PI1.5", text: "Inputs, items in process and outputs are stored faithfully"}
+  - {id: "P1.1", text: "People are told how their personal data is handled"}
+  - {id: "P2.1", text: "People are given choices and consent is recorded"}
+  - {id: "P3.1", text: "Personal data is collected only as the purpose needs"}
+  - {id: "P3.2", text: "Explicit consent is obtained where needed"}
+  - {id: "P4.1", text: "Personal data is used only for stated purposes"}
+  - {id: "P4.2", text: "Personal data is kept no longer than needed"}
+  - {id: "P4.3", text: "Personal data is disposed of securely"}
+  - {id: "P5.1", text: "People can see their personal data"}
+  - {id: "P5.2", text: "People can have their personal data corrected"}
+  - {id: "P6.1", text: "Personal data is shared with others only with consent"}
+  - {id: "P6.2", text: "Authorized disclosures are recorded"}
+  - {id: "P6.3", text: "Unauthorized disclosures are recorded"}
+  - {id: "P6.4", text: "Vendors that get personal data commit to protect it"}
+  - {id: "P6.5", text: "Vendors must report unauthorized disclosures"}
+  - {id: "P6.6", text: "Those affected are notified of privacy incidents"}
+  - {id: "P6.7", text: "People can get an account of disclosures of their data"}
+  - {id: "P7.1", text: "Personal data is kept accurate and current"}
+  - {id: "P8.1", text: "Privacy complaints are handled and compliance is monitored"}

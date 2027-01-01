@@ -3,6 +3,7 @@ package collector
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -129,6 +130,37 @@ func edgesFrom(edges []model.Edge, from string, kind model.EdgeType) []model.Edg
 
 func published(ip, port string) map[string][]dockerapi.PortBinding {
 	return map[string][]dockerapi.PortBinding{"80/tcp": {{HostIP: ip, HostPort: port}}}
+}
+
+func TestPortsThatFollowEachOtherAreOneRange(t *testing.T) {
+	ports := map[string][]dockerapi.PortBinding{}
+	bind := func(container int, protocol, host string, at int) {
+		key := fmt.Sprintf("%d/%s", container, protocol)
+		ports[key] = append(ports[key], dockerapi.PortBinding{HostIP: host, HostPort: fmt.Sprint(at)})
+	}
+	for p := 10_000; p <= 15_000; p++ {
+		bind(p, "udp", "0.0.0.0", p)
+		bind(p, "udp", "::", p)
+	}
+	bind(80, "tcp", "0.0.0.0", 8080) // one after the other on the host only
+	bind(90, "tcp", "0.0.0.0", 8081)
+	bind(81, "tcp", "0.0.0.0", 9090) // on the container only
+	bind(70, "tcp", "127.0.0.1", 7000)
+	bind(71, "tcp", "127.0.0.1", 7001)
+	bind(72, "tcp", "0.0.0.0", 7002)
+
+	id := hexID('a')
+	got := scan(t, NewDocker(daemon(t, []fake{{id: id, name: "sip", ports: ports}})))
+	open := []string{"0.0.0.0:10000-15000->10000-15000/udp", "0.0.0.0:7002->72/tcp", "0.0.0.0:8080->80/tcp",
+		"0.0.0.0:8081->90/tcp", "0.0.0.0:9090->81/tcp", "[::]:10000-15000->10000-15000/udp"}
+	exposes := edgesFrom(got.Edges, model.InternetID, model.EdgeExposes)
+	if len(exposes) != 1 || !slices.Equal(model.Strings(exposes[0].Properties, model.PropPorts), open) {
+		t.Errorf("edges = %+v", exposes)
+	}
+	all := slices.Sorted(slices.Values(append(open, "127.0.0.1:7000-7001->70-71/tcp")))
+	if got := model.Strings(node(t, got.Nodes, model.ContainerNodeID(id)).Properties, model.PropPublishedPorts); !slices.Equal(got, all) {
+		t.Errorf("published = %q", got)
+	}
 }
 
 func TestExposure(t *testing.T) {

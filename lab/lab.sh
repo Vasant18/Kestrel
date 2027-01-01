@@ -50,12 +50,19 @@ exec)
 	shift
 	inside docker exec "$@"
 	;;
+events)
+	# Does in vuln-web what the runtime rules are there for: a shell, a read of
+	# /etc/shadow, and a request to the metadata address, which answers nobody
+	# here. Start "kestrel watch" first.
+	inside docker exec vuln-web sh -c \
+		'cat /etc/shadow >/dev/null; curl -s -m 2 -o /dev/null http://169.254.169.254/latest/meta-data/ || true'
+	;;
 down)
 	docker rm -f -v "$name" >/dev/null 2>&1 || true
 	docker network rm "$network" >/dev/null 2>&1 || true
 	;;
 *)
-	echo "usage: $0 up | build | kestrel <args> | exec <container> <command> | down" >&2
+	echo "usage: $0 up | build | kestrel <args> | exec <container> <command> | events | down" >&2
 	exit 2
 	;;
 esac

@@ -4,6 +4,6 @@
   "ArtifactType": "container_image",
   "Metadata": { "OS": { "Family": "alpine", "Name": "3.22.0" } },
   "Results": [
-    { "Target": "alpine:latest (alpine 3.22.0)", "Class": "os-pkgs", "Type": "alpine" }
+    { "Target": "alpine:latest (alpine 3.22.0)", "Class": "os-pkgs", "Type": "alpine", "Packages": [{ "Name": "musl", "Version": "1.2.5-r10" }] }
   ]
 }

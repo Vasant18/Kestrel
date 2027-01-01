@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -26,14 +27,22 @@ func (f *fakeStore) LatestEvaluation(context.Context, string) (*graph.Evaluation
 	return f.evaluation, nil
 }
 
-func (f *fakeStore) Alerts(_ context.Context, _ string, limit int) ([]model.EnrichedAlert, error) {
+func (f *fakeStore) AlertsPage(_ context.Context, _ string, limit, _ int) ([]model.EnrichedAlert, int, error) {
 	f.limit = limit
+	return nil, 0, nil
+}
+
+func (f *fakeStore) PushFailures(context.Context, string) ([]graph.PushFailure, error) {
 	return nil, nil
+}
+
+func (f *fakeStore) Workspaces(context.Context) ([]string, error) {
+	return []string{"default", "other"}, nil
 }
 
 func request(t *testing.T, store Store, method, target, host string, allow ...string) *httptest.ResponseRecorder {
 	t.Helper()
-	handler, err := New(store, web.Index, allow)
+	handler, err := New(Options{Store: store, Page: web.Index, AllowHosts: allow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +68,13 @@ func TestForeignHostIsRefused(t *testing.T) {
 		"0.0.0.0:8080":              403,
 		"":                          403,
 	} {
-		for _, path := range []string{"/", "/api/graph", "/api/findings", "/api/alerts"} {
+		for _, r := range (&server{}).routes() {
+			path := r.path
+			want := want
+			// Without an id there is nothing to find.
+			if want == 200 && (path == "/api/finding" || path == "/api/resource") {
+				want = 404
+			}
 			if got := request(t, &fakeStore{}, http.MethodGet, path, host, "dash.internal").Code; got != want {
 				t.Errorf("GET %s with Host %q = %d, want %d", path, host, got, want)
 			}
@@ -69,7 +84,7 @@ func TestForeignHostIsRefused(t *testing.T) {
 
 func TestOnlyReadMethods(t *testing.T) {
 	for _, method := range []string{"POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE"} {
-		for _, path := range []string{"/", "/api/graph", "/api/alerts"} {
+		for _, path := range []string{"/", "/api/graph", "/api/alerts", "/api/me", "/api/login", "/api/logout", "/api/ingest/scan", "/api/ingest/alerts"} {
 			if got := request(t, &fakeStore{}, method, path, "localhost").Code; got != http.StatusMethodNotAllowed {
 				t.Errorf("%s %s = %d, want 405", method, path, got)
 			}
@@ -85,6 +100,9 @@ func TestPageHeadersAndContent(t *testing.T) {
 			t.Errorf("CSP %q lacks %q", csp, want)
 		}
 	}
+	if !strings.Contains(csp, "require-trusted-types-for 'script'") || !strings.Contains(csp, "form-action 'none'") {
+		t.Errorf("CSP %q", csp)
+	}
 	if strings.Contains(csp, "unsafe-") {
 		t.Errorf("CSP allows unsafe sources: %q", csp)
 	}
@@ -92,6 +110,12 @@ func TestPageHeadersAndContent(t *testing.T) {
 		t.Errorf("X-Content-Type-Options = %q", got)
 	}
 	page := string(web.Index)
+	// One script and one style block, or one of them would not be covered by a hash.
+	for _, tag := range []string{"<script", "<style"} {
+		if strings.Count(page, tag) != 1 {
+			t.Errorf("the page has %d of %s", strings.Count(page, tag), tag)
+		}
+	}
 	for _, banned := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", " style=", "https://"} {
 		if strings.Contains(page, banned) {
 			t.Errorf("dashboard page contains %q", banned)
@@ -139,16 +163,35 @@ func TestEmptyDatabaseAndAlertLimit(t *testing.T) {
 		t.Errorf("empty findings = %s", body)
 	}
 	for query, want := range map[string]int{"": 100, "?limit=5": 5, "?limit=999999": 1000} {
-		store := &fakeStore{}
-		request(t, store, http.MethodGet, "/api/alerts"+query, "localhost")
-		if store.limit != want {
-			t.Errorf("limit for %q = %d, want %d", query, store.limit, want)
+		body := request(t, &fakeStore{}, http.MethodGet, "/api/alerts"+query, "localhost").Body.String()
+		if !strings.Contains(body, `"limit":`+strconv.Itoa(want)) || !strings.Contains(body, `"alerts":[]`) || !strings.Contains(body, `"total":0`) {
+			t.Errorf("alerts for %q = %s", query, body)
 		}
 	}
 	for _, query := range []string{"?limit=0", "?limit=-1", "?limit=x"} {
 		if got := request(t, &fakeStore{}, http.MethodGet, "/api/alerts"+query, "localhost").Code; got != http.StatusBadRequest {
 			t.Errorf("%s = %d, want 400", query, got)
 		}
+	}
+}
+
+// The local mode has no login and shows one workspace.
+func TestLocalMode(t *testing.T) {
+	store := &fakeStore{}
+	body := request(t, store, http.MethodGet, "/api/me", "localhost").Body.String()
+	if body != `{"hub":false,"workspaces":["default"],"workspace":"default"}` {
+		t.Errorf("me = %s", body)
+	}
+	for target, want := range map[string]int{
+		"/api/findings?workspace=default": 200, "/api/findings?workspace=other": 404, "/api/alerts?workspace=other": 404,
+		"/api/login": 404, "/api/logout": 404, "/api/ingest/scan": 404,
+	} {
+		if got := request(t, store, http.MethodGet, target, "localhost").Code; got != want {
+			t.Errorf("%s = %d, want %d", target, got, want)
+		}
+	}
+	if got := request(t, store, http.MethodGet, "/api/workspaces", "localhost").Body.String(); strings.Contains(got, "other") {
+		t.Errorf("workspaces = %s", got)
 	}
 }
 

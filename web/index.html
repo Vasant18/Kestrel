@@ -8,269 +8,968 @@
 <style>
 :root {
   color-scheme: light dark;
-  --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #5d6673; --line: #d9dde3;
-  --critical: #c62828; --high: #d9660a; --medium: #a98600; --low: #3569b0; --ok: #2e7d46;
+  --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #535c69; --line: #d9dde3; --control: #7b8493;
+  --critical: #b3261e; --high: #9a4500; --medium: #6f5800; --low: #285a99; --ok: #1d6b37; --focus: #1a56c4;
+  --soft: #eef1f5;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #111418; --card: #1a1f26; --text: #e6e9ee; --muted: #9aa4b2; --line: #2e3540;
-    --critical: #ff6b6b; --high: #ffa24c; --medium: #e5c453; --low: #7fb0f0; --ok: #6fcf8b;
+    --bg: #111418; --card: #1a1f26; --text: #e6e9ee; --muted: #a3adbb; --line: #2e3540; --control: #758093;
+    --critical: #ff8079; --high: #ffa95c; --medium: #e5c453; --low: #8fbcf7; --ok: #74d190; --focus: #8fbcf7;
+    --soft: #232a33;
   }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, sans-serif; }
-header { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; padding: 16px 24px; border-bottom: 1px solid var(--line); }
+a { color: var(--low); }
 h1 { font-size: 20px; margin: 0; }
-h2 { font-size: 15px; margin: 0 0 12px; }
-main { display: grid; gap: 16px; padding: 16px 24px; grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 1100px) { main { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } .wide { grid-column: 1 / -1; } }
-section { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; min-width: 0; }
+h2 { font-size: 18px; margin: 0; }
+h3 { font-size: 15px; margin: 0 0 10px; }
+h4 { font-size: 13px; margin: 14px 0 4px; }
+p { margin: 0 0 8px; }
+code { font-family: ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 8px; top: 8px; background: var(--card); padding: 8px; z-index: 2; }
+header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--card); }
+header .grow { flex: 1 1 180px; }
+nav { display: flex; flex-wrap: wrap; gap: 2px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--card); }
+nav a { padding: 8px 10px; color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent; }
+nav a[aria-current="page"] { color: var(--text); border-bottom-color: var(--low); font-weight: 600; }
+main { padding: 16px 24px 40px; max-width: 1500px; }
+main:focus { outline: none; }
+.stack { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.stack > *, .split > * { min-width: 0; }
+.split { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 900px) {
+  .split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .split.narrow-first { grid-template-columns: minmax(250px, 1fr) minmax(0, 3fr); }
+  .split.wide-first { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+}
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; min-width: 0; overflow-wrap: break-word; }
+.card li, .card p, .card h3 { overflow-wrap: anywhere; }
 .muted { color: var(--muted); }
-.notice { border-left: 4px solid var(--high); padding: 8px 12px; margin: 0; }
-.notice ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
-.hidden { display: none; }
-.scroll { overflow: auto; max-height: 520px; }
-ul.list { list-style: none; margin: 0; padding: 0; }
-ul.list li { border-top: 1px solid var(--line); padding: 10px 4px; overflow-wrap: anywhere; }
-ul.list li:first-child { border-top: 0; }
-button.finding { all: unset; display: block; width: 100%; cursor: pointer; }
-button.finding:focus-visible { outline: 2px solid var(--low); }
-li.selected { background: var(--bg); }
-.badge { display: inline-block; font-size: 11px; font-weight: 700; border: 1px solid currentColor; border-radius: 4px; padding: 0 6px; margin-right: 6px; }
+.small { font-size: 12px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.spread { justify-content: space-between; }
+.notice { border: 1px solid var(--line); border-left: 4px solid var(--high); border-radius: 6px; padding: 10px 14px; background: var(--card); }
+.notice.bad { border-left-color: var(--critical); }
+.notice p { margin: 0; }
+input, select, button { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--control); border-radius: 6px; padding: 6px 10px; max-width: 100%; }
+button { cursor: pointer; }
+button:disabled { cursor: default; color: var(--muted); border-style: dashed; }
+button.primary { background: var(--text); color: var(--card); border-color: var(--text); font-weight: 600; }
+label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; font-size: 12px; color: var(--muted); min-width: 0; }
+label select, label input { font-size: 14px; height: 34px; width: 100%; min-width: 0; }
+form.filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+form.filters label { flex: 1 1 140px; min-width: 0; max-width: 260px; }
+.badge { display: inline-block; font-size: 11px; font-weight: 700; border: 1px solid currentColor; border-radius: 4px; padding: 0 6px; white-space: nowrap; }
 .CRITICAL { color: var(--critical); }
 .HIGH { color: var(--high); }
 .MEDIUM { color: var(--medium); }
-.LOW, .UNKNOWN { color: var(--low); }
-.tag { display: inline-block; font-size: 11px; border: 1px solid var(--line); border-radius: 10px; padding: 0 8px; margin: 4px 4px 0 0; }
-code { font-family: ui-monospace, monospace; font-size: 12px; }
-svg { display: block; width: 100%; min-width: 620px; height: auto; }
-svg text { fill: var(--text); font-size: 12px; }
-svg text.sub { fill: var(--muted); font-size: 10px; }
-svg rect { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
-svg path.edge { fill: none; stroke: var(--muted); stroke-width: 1.2; }
-svg .dim { opacity: 0.2; }
-svg .on rect { stroke: var(--critical); stroke-width: 2.5; }
-svg path.edge.on { stroke: var(--critical); stroke-width: 2.5; }
+.LOW { color: var(--low); }
+.UNKNOWN { color: var(--muted); }
+.yes { font-weight: 700; }
+.no { color: var(--muted); }
+.unknown { display: inline-block; border: 1px dashed currentColor; border-radius: 4px; padding: 0 5px; color: var(--high); font-size: 12px; white-space: nowrap; }
+.pass { color: var(--ok); }
+.fail { color: var(--critical); }
+.tag { display: inline-block; font-weight: 400; font-size: 11px; border: 1px solid var(--line); border-radius: 10px; padding: 0 8px; color: var(--muted); }
+.tag.warn { color: var(--high); border-color: currentColor; }
+.tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.tile { display: block; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; text-decoration: none; color: var(--text); text-align: left; }
+.tile b { display: block; font-size: 26px; line-height: 1.2; }
+.tile span { font-size: 12px; font-weight: 600; }
+button.tile[aria-pressed="true"] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+ul.plain { list-style: none; margin: 0; padding: 0; }
+ul.plain > li { border-top: 1px solid var(--line); padding: 9px 0; }
+ul.plain > li:first-child { border-top: 0; }
+ul.bullets { margin: 4px 0; padding-left: 18px; }
+.scroll { overflow: auto; max-height: 440px; }
+button.open { all: unset; display: block; width: 100%; cursor: pointer; }
+button.open:focus-visible { outline: 2px solid var(--focus); }
+a.item { display: block; text-decoration: none; color: var(--text); padding: 8px; border-radius: 6px; border: 1px solid transparent; }
+a.item[aria-current="true"] { background: var(--soft); border-color: var(--control); }
+.table { overflow-x: auto; container-type: inline-size; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; border-top: 1px solid var(--line); }
+thead th { border-top: 0; font-size: 12px; color: var(--muted); font-weight: 600; }
+tr[aria-current="true"] { background: var(--soft); }
+@media (max-width: 640px) {
+  header, main { padding-left: 14px; padding-right: 14px; }
+  nav { padding: 0 8px; }
+}
+/* A table with too little room, on a phone or beside a panel, becomes a list. */
+@container (max-width: 560px) {
+  table.cards thead { position: absolute; left: -9999px; }
+  table.cards, table.cards tbody, table.cards tr, table.cards td { display: block; width: 100%; }
+  table.cards tr { border-top: 1px solid var(--line); padding: 8px 0; }
+  table.cards td { border: 0; padding: 2px 0; display: flex; gap: 10px; }
+  table.cards td::before { content: attr(data-label); flex: 0 0 110px; color: var(--muted); font-size: 12px; }
+  table.cards td > * { min-width: 0; overflow-wrap: anywhere; }
+}
+.drawing { overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); margin: 10px 0 6px; }
+svg { display: block; }
+svg text { fill: var(--text); font: 12px system-ui, sans-serif; }
+svg text.sub { fill: var(--muted); font-size: 10.5px; }
+svg text.flag { fill: var(--high); font-size: 10.5px; font-weight: 700; }
+svg rect { fill: var(--card); stroke: var(--control); stroke-width: 1.2; }
+svg rect.weak { stroke: var(--high); stroke-dasharray: 2 2; }
+svg rect.start { stroke: var(--critical); stroke-width: 2; }
+svg rect.goal { stroke: var(--critical); stroke-width: 2; }
+svg .line { fill: none; stroke: var(--text); stroke-width: 1.5; }
+svg .line.conditional { stroke: var(--high); stroke-dasharray: 6 4; }
+svg .line.weak { stroke: var(--control); stroke-width: 1; }
+svg .head { fill: var(--text); }
+svg .head.conditional { fill: var(--high); }
+svg a:focus-visible rect { stroke: var(--focus); stroke-width: 3; }
+.login { max-width: 340px; margin: 48px auto; }
+.login form { display: grid; gap: 12px; }
+.error { color: var(--critical); min-height: 1.5em; }
 </style>
 </head>
 <body>
+<a class="skip" href="#main" id="skip">Skip to content</a>
 <header>
   <h1>Kestrel</h1>
-  <span id="status" class="muted">Loading</span>
+  <span id="status" class="muted grow" role="status">Loading</span>
+  <label id="workspace-box" hidden>Workspace<select id="workspace"></select></label>
+  <span id="account" class="row" hidden>
+    <span id="who" class="muted"></span>
+    <button type="button" id="logout">Sign out</button>
+  </span>
 </header>
-<main>
-  <section id="warnings" class="wide hidden">
-    <div class="notice">
-      <strong>This scan is incomplete. Missing data is not the same as no risk.</strong>
-      <ul id="warning-list"></ul>
-    </div>
-  </section>
-  <section>
-    <h2>Attack paths</h2>
-    <div class="scroll" id="graph"></div>
-  </section>
-  <section>
-    <h2>Findings</h2>
-    <div class="scroll"><ul class="list" id="findings"></ul></div>
-  </section>
-  <section class="wide">
-    <h2>Runtime alerts</h2>
-    <div class="scroll"><ul class="list" id="alerts"></ul></div>
-  </section>
-</main>
+<nav id="nav" aria-label="Views" hidden></nav>
+<main id="main" tabindex="-1"></main>
+<noscript><p>The dashboard needs JavaScript.</p></noscript>
 <script>
 "use strict";
 
 const SVG = "http://www.w3.org/2000/svg";
-const BOX_W = 180, BOX_H = 40, GAP = 14, WIDTH = 640;
-const COLUMN_X = { INTERNET: 10, CONTAINER: 230, CVE: 450, HOST_PATH: 450, SECRET: 450 };
+const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
+const PAGE = 50;
+const VIEWS = [["overview", "Overview"], ["paths", "Attack paths"], ["findings", "Findings"], ["inventory", "Inventory"],
+  ["identities", "Identities"], ["compliance", "Compliance"], ["activity", "Activity"], ["sources", "Sources"]];
+const VERB = {
+  EXPOSES: "exposes", ROUTES_TO: "routes to", RUNS_AS: "runs as", CAN_ASSUME: "can become", CAN_READ: "can read",
+  CAN_WRITE: "can change", CONTROLS: "controls", RUNS_ON: "runs on", CAN_ESCAPE: "can take over", CONTAINS: "contains",
+  USES_IMAGE: "uses image", BUILT_FROM: "built from", HOLDS_DATA: "holds", HAS_CVE: "has vulnerability",
+  HAS_SECRET: "holds secret", HAS_ISSUE: "has issue", MOUNTS: "mounts", HAS_KEY: "has key",
+  OPENS_SECRET: "is a key of", USES_KEY: "encrypted with",
+};
 
-let graph = null;
-let findings = [];
-let selected = null;
+let me = null;
+let workspace = "";
+let turn = 0;      // only the newest drawing is shown
+let shown = "";    // what is on the page, to leave it alone when nothing changed
+let timer = 0;
+const opened = new Set(); // findings and details the reader has opened
 
-function el(tag, className, text) {
+const main = document.getElementById("main");
+const statusLine = document.getElementById("status");
+
+// ---------- building the page ----------
+
+// el makes an element. Text goes in as text, never as markup.
+function el(tag, props, ...children) {
   const node = document.createElement(tag);
-  if (className) node.className = className;
+  for (const [name, value] of Object.entries(props || {})) {
+    if (value === undefined || value === null || value === false) continue;
+    if (name === "class") node.className = value;
+    else if (name === "text") node.textContent = value;
+    else if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+    else node.setAttribute(name, value === true ? "" : String(value));
+  }
+  for (const child of children.flat(Infinity)) {
+    if (child !== null && child !== undefined && child !== false) node.append(child);
+  }
+  return node;
+}
+
+function svg(tag, attributes, text) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [name, value] of Object.entries(attributes || {})) node.setAttribute(name, value);
   if (text !== undefined) node.textContent = text;
   return node;
 }
 
-function svg(tag, attributes) {
-  const node = document.createElementNS(SVG, tag);
-  for (const [name, value] of Object.entries(attributes || {})) node.setAttribute(name, value);
-  return node;
+const card = (title, ...children) => el("section", { class: "card" }, title ? el("h3", { text: title }) : null, ...children);
+const muted = (text) => el("p", { class: "muted", text });
+const clip = (text, max) => (text.length > max ? text.slice(0, max - 1) + "…" : text);
+const words = (value) => String(value || "").toLowerCase().replace(/_/g, " ");
+
+function badge(severity) {
+  const known = SEVERITIES.includes(severity) ? severity : "UNKNOWN";
+  return el("span", { class: "badge " + known, text: known });
 }
 
-function clip(text, max) {
-  return text.length > max ? text.slice(0, max - 1) + "…" : text;
+// tri shows yes, no or unknown; an absent answer does not apply.
+function tri(value) {
+  if (value !== "yes" && value !== "no" && value !== "unknown") return el("span", { class: "muted", text: "—" });
+  return el("span", { class: value, text: value });
 }
 
 function when(value) {
   const date = new Date(value);
-  return isNaN(date.getTime()) ? "" : date.toLocaleString();
+  return !value || isNaN(date.getTime()) || date.getFullYear() < 1971 ? "unknown" : date.toLocaleString();
 }
 
-function badge(severity) {
-  const known = ["CRITICAL", "HIGH", "MEDIUM", "LOW"].includes(severity) ? severity : "UNKNOWN";
-  return el("span", "badge " + known, known);
+function ago(seconds) {
+  if (seconds < 90) return "just now";
+  if (seconds < 5400) return Math.round(seconds / 60) + " minutes ago";
+  if (seconds < 172800) return Math.round(seconds / 3600) + " hours ago";
+  return Math.round(seconds / 86400) + " days ago";
 }
 
-function subtitle(node) {
-  const props = node.properties || {};
-  if (node.type === "CONTAINER") {
-    const others = (graph.other_cves || {})[node.id];
-    const image = clip(String(props.image || ""), 22);
-    return others ? image + " +" + others + " more CVEs" : image;
-  }
-  if (node.type === "CVE") return "vulnerability";
-  if (node.type === "HOST_PATH") return "host mount";
-  if (node.type === "SECRET") return "secret in environment";
-  return "published ports";
+function plural(n, one, many) { return n + " " + (n === 1 ? one : many || one + "s"); }
+
+function link(view, params, text, extra) {
+  return el("a", Object.assign({ href: address(view, params), text }, extra || {}));
 }
 
-function drawGraph() {
-  const box = document.getElementById("graph");
-  box.replaceChildren();
-  const nodes = (graph && graph.nodes) || [];
-  if (nodes.length === 0) {
-    box.append(el("p", "muted", graph && graph.taken_at ? "No attack paths found." : "No scan yet. Run kestrel scan."));
-    return;
-  }
-
-  const finding = findings.find((f) => f.id === selected);
-  const path = new Set(finding ? finding.path : []);
-  const state = (on) => (!finding ? "" : on ? "on" : "dim");
-
-  const rows = {};
-  const position = new Map();
-  for (const node of nodes) {
-    const x = COLUMN_X[node.type] === undefined ? 450 : COLUMN_X[node.type];
-    rows[x] = rows[x] || 0;
-    position.set(node.id, { x, y: 10 + rows[x] * (BOX_H + GAP) });
-    rows[x] += 1;
-  }
-  const height = 10 + Math.max(...Object.values(rows)) * (BOX_H + GAP);
-  const root = svg("svg", { viewBox: "0 0 " + WIDTH + " " + height, role: "img", "aria-label": "Attack path graph" });
-
-  for (const edge of graph.edges || []) {
-    const from = position.get(edge.from), to = position.get(edge.to);
-    if (!from || !to) continue;
-    const x1 = from.x + BOX_W, y1 = from.y + BOX_H / 2, x2 = to.x, y2 = to.y + BOX_H / 2, mid = (x1 + x2) / 2;
-    root.append(svg("path", {
-      class: ("edge " + state(path.has(edge.from) && path.has(edge.to))).trim(),
-      d: "M" + x1 + " " + y1 + " C" + mid + " " + y1 + " " + mid + " " + y2 + " " + x2 + " " + y2,
-    }));
-  }
-
-  for (const node of nodes) {
-    const at = position.get(node.id);
-    const group = svg("g", { class: state(path.has(node.id)) });
-    const title = svg("title");
-    title.textContent = node.label;
-    group.append(title, svg("rect", { x: at.x, y: at.y, width: BOX_W, height: BOX_H, rx: 6 }));
-    const label = svg("text", { x: at.x + 8, y: at.y + 17 });
-    label.textContent = clip(node.id === "internet" ? "Network" : node.label, 26);
-    const sub = svg("text", { class: "sub", x: at.x + 8, y: at.y + 31 });
-    sub.textContent = subtitle(node);
-    group.append(label, sub);
-    root.append(group);
-  }
-  box.append(root);
+function table(labels, rows, caption) {
+  return el("div", { class: "table" }, el("table", { class: "cards" },
+    caption ? el("caption", { class: "skip", text: caption }) : null,
+    el("thead", null, el("tr", null, labels.map((l) => el("th", { scope: "col", text: l })))),
+    el("tbody", null, rows.map((row) => el("tr", row.props || null,
+      row.cells.map((cell, i) => el("td", { "data-label": labels[i] }, el("span", null, cell))))))));
 }
 
-function drawFindings() {
-  const list = document.getElementById("findings");
-  list.replaceChildren();
-  if (findings.length === 0) {
-    list.append(el("li", "muted", graph && graph.taken_at ? "No findings." : "No scan yet."));
-    return;
+// ---------- addresses and requests ----------
+
+function address(view, params) {
+  const query = new URLSearchParams();
+  for (const [name, value] of Object.entries(params || {})) {
+    if (value !== undefined && value !== null && value !== "" && value !== 0) query.set(name, value);
   }
-  const labels = new Map((graph.nodes || []).map((n) => [n.id, n.id === "internet" ? "Network" : n.label]));
-  for (const finding of findings) {
-    const item = el("li", finding.id === selected ? "selected" : "");
-    const button = el("button", "finding");
-    button.type = "button";
-    button.setAttribute("aria-pressed", String(finding.id === selected));
-    const head = el("div");
-    head.append(badge(finding.severity), el("strong", "", finding.title));
-    button.append(
-      head,
-      el("div", "muted", finding.description),
-      el("code", "", (finding.path || []).map((id) => labels.get(id) || id).join(" → ")),
-      el("div", "muted", finding.id),
-    );
-    button.addEventListener("click", () => {
-      selected = selected === finding.id ? null : finding.id;
-      drawGraph();
-      drawFindings();
-    });
-    item.append(button);
-    list.append(item);
-  }
+  const text = query.toString();
+  return "#" + view + (text ? "?" + text : "");
 }
 
-function drawAlerts(alerts) {
-  const list = document.getElementById("alerts");
-  list.replaceChildren();
-  if (alerts.length === 0) {
-    list.append(el("li", "muted", "No alerts yet. Run kestrel watch."));
-    return;
-  }
-  for (const alert of alerts) {
-    const event = alert.event || {};
-    const item = el("li");
-    const head = el("div");
-    head.append(badge(alert.severity), el("strong", "", alert.message), el("span", "muted", " " + when(event.timestamp)));
-    const detail = el("code", "", (event.container_name || String(event.container_id || "").slice(0, 12) || "host") + ": " + (event.filename || event.comm || ""));
-    const tags = el("div");
-    for (const tag of alert.blast_radius || []) tags.append(el("span", "tag", tag));
-    item.append(head, detail, tags);
-    list.append(item);
-  }
+function here() {
+  const [name, query] = location.hash.slice(1).split("?");
+  const view = VIEWS.some(([v]) => v === name) ? name : "overview";
+  return { view, params: Object.fromEntries(new URLSearchParams(query || "")) };
 }
 
-async function get(url) {
-  const response = await fetch(url, { cache: "no-store" });
-  if (!response.ok) throw new Error(url + " returned " + response.status);
+function go(view, params) {
+  const next = address(view, params);
+  if (location.hash === next) draw(false);
+  else location.hash = next;
+}
+
+class SignedOut extends Error {}
+
+async function api(path, params) {
+  const query = new URLSearchParams();
+  if (workspace) query.set("workspace", workspace);
+  for (const [name, value] of Object.entries(params || {})) {
+    if (value !== undefined && value !== null && value !== "") query.set(name, value);
+  }
+  const text = query.toString();
+  const response = await fetch(path + (text ? "?" + text : ""), { cache: "no-store", credentials: "same-origin" });
+  if (response.status === 401) throw new SignedOut();
+  if (!response.ok) {
+    const error = new Error((await response.text()).trim() || "the server answered " + response.status);
+    error.status = response.status;
+    throw error;
+  }
   return response.json();
 }
 
-async function refreshScan() {
-  const [nextGraph, report] = await Promise.all([get("/api/graph"), get("/api/findings")]);
-  // A scan may be saved between the two requests; the next round gets both.
-  if (report.taken_at !== nextGraph.taken_at) return;
-  if (graph && graph.taken_at === nextGraph.taken_at) return;
-  graph = nextGraph;
-  findings = report.findings || [];
-  if (!findings.some((f) => f.id === selected)) selected = null;
+// ---------- shared pieces ----------
 
-  const list = document.getElementById("warning-list");
-  list.replaceChildren(...(graph.warnings || []).map((w) => el("li", "", w)));
-  document.getElementById("warnings").classList.toggle("hidden", !graph.taken_at || graph.complete);
-  drawGraph();
-  drawFindings();
+// problems are pushes that did not get through: what is shown is older than what
+// was sent.
+function problems(data) {
+  return (data.problems || []).map((text) => el("div", { class: "notice bad" }, el("p", { text })));
 }
 
-function summary() {
-  if (!graph) return "Loading";
-  if (!graph.taken_at) return "No scan yet";
-  return "Last scan " + when(graph.taken_at) + ": " + graph.containers + " containers, " + findings.length + " findings";
-}
-
-async function refresh() {
-  const status = document.getElementById("status");
-  try {
-    await refreshScan();
-    drawAlerts((await get("/api/alerts?limit=100")).alerts || []);
-    status.textContent = summary();
-  } catch (error) {
-    status.textContent = "Cannot reach Kestrel: " + error.message;
+// banners says what keeps the answers from being the whole truth.
+function banners(data) {
+  const out = problems(data);
+  if (data.stale) out.push(el("div", { class: "notice bad" }, el("p", { text: "The newest push could not be evaluated. What you see is older than what was scanned. The hub's log says why." })));
+  if (data.evaluating) out.push(el("div", { class: "notice" }, el("p", { text: "A new scan is being evaluated. This page updates when it is done." })));
+  if (!data.taken_at) {
+    out.push(el("div", { class: "notice" }, el("p", {
+      text: me.hub ? "Nothing has been evaluated in this workspace yet. Push a scan to it. An empty page does not mean there is no risk."
+        : "No scan yet. Run kestrel scan. An empty page does not mean there is no risk.",
+    })));
+  } else if (!data.complete && !data.stale) {
+    // Said even when a problem above is the reason: there may be others.
+    out.push(el("div", { class: "notice" }, el("p", null,
+      el("strong", { text: "This evaluation is incomplete. " }), "Missing data is not the same as no risk. ",
+      here().view === "sources" ? "What is missing is listed below." : link("sources", null, "See what is missing"))));
   }
-  setTimeout(refresh, 3000);
+  return out;
 }
 
-refresh();
+function pager(view, params, total, offset, limit) {
+  if (total <= limit && !offset) return el("p", { class: "muted small", text: plural(total, "row") });
+  const to = Math.min(offset + limit, total);
+  return el("div", { class: "row" },
+    el("button", { type: "button", id: "previous", disabled: offset <= 0, text: "Previous", onclick: () => go(view, Object.assign({}, params, { offset: Math.max(offset - limit, 0) })) }),
+    el("button", { type: "button", id: "next", disabled: to >= total, text: "Next", onclick: () => go(view, Object.assign({}, params, { offset: offset + limit })) }),
+    el("span", { class: "muted small", text: (total ? offset + 1 : 0) + "–" + to + " of " + total }));
+}
+
+function select(name, label, value, options) {
+  const box = el("select", { name, id: "filter-" + name }, options.map(([v, t]) => el("option", { value: v, text: t })));
+  if (value && !options.some(([v]) => v === value)) box.append(el("option", { value, text: value }));
+  box.value = value || "";
+  return el("label", null, label, box);
+}
+
+// filterForm keeps its values in the address, so a filtered view can be linked.
+function filterForm(view, keep, fields) {
+  const apply = () => {
+    const next = Object.assign({}, keep);
+    for (const [name, value] of new FormData(form)) next[name] = value;
+    go(view, next);
+  };
+  const form = el("form", { class: "filters", onsubmit: (e) => { e.preventDefault(); apply(); }, onchange: apply }, fields);
+  return form;
+}
+
+function search(value) {
+  return el("label", null, "Text", el("input", { type: "search", name: "q", id: "filter-q", value: value || "", maxlength: 200, autocomplete: "off" }));
+}
+
+function nodeName(nodes, id) {
+  if (id === "internet") return "Internet";
+  return (nodes && nodes[id] && nodes[id].label) || id;
+}
+
+// ---------- overview ----------
+
+const overview = {
+  load: () => api("/api/overview"),
+  draw(data) {
+    const tiles = el("div", { class: "tiles" },
+      SEVERITIES.map((s) => el("a", { class: "tile", href: address("findings", { severity: s }) },
+        el("b", { class: s, text: data.taken_at ? data.open[s] : "?" }), el("span", { text: s.toLowerCase() + " open" }))),
+      el("a", { class: "tile", href: address("findings", null) },
+        el("b", { text: data.taken_at ? data.accepted_total : "?" }), el("span", { text: "accepted" })),
+      el("a", { class: "tile", href: address("sources", null) },
+        el("b", { class: data.gaps.unjudged_total ? "HIGH" : "", text: data.taken_at ? data.gaps.unjudged_total : "?" }),
+        el("span", { text: "rules not fully judged" })));
+
+    const cuts = card("Top cuts",
+      data.cuts.length === 0 ? muted("No single change was found that ends an attack path.") : [
+        el("p", { class: "muted small", text: "Each of these changes, on its own, ends the findings listed." }),
+        el("ul", { class: "plain" }, data.cuts.map((c) => el("li", null,
+          el("div", null,
+            c.from === "internet" ? c.from_label : link("inventory", { id: c.from }, c.from_label),
+            " " + (VERB[c.type] || words(c.type)) + " ",
+            link("inventory", { id: c.to }, c.to_label)),
+          el("div", { class: "muted small" }, "ends " + plural(c.findings.length, "finding") + ": ",
+            c.findings.slice(0, 6).map((id, i) => [i ? ", " : "", link("paths", { finding: id }, id)]),
+            c.findings.length > 6 ? " …" : "")))),
+      ]);
+
+    const g = data.gaps;
+    const gaps = card("Coverage gaps",
+      g.warnings_total + g.unjudged_total + g.incomplete_sources.length + g.old_sources.length === 0
+        ? muted("None reported. This speaks only for the " + plural(data.sources, "source") + " that were scanned.")
+        : el("div", { class: "scroll", tabindex: 0, role: "region", "aria-label": "Coverage gaps" },
+          g.incomplete_sources.length ? [el("h4", { text: "Incomplete sources" }), el("ul", { class: "bullets" }, g.incomplete_sources.map((s) => el("li", { text: s })))] : null,
+          g.old_sources.length ? [el("h4", { text: "Not scanned for 7 days" }), el("ul", { class: "bullets" }, g.old_sources.map((s) => el("li", { text: s })))] : null,
+          data.warnings.length ? [el("h4", { text: "Warnings (" + g.warnings_total + ")" }), el("ul", { class: "bullets" }, data.warnings.map((w) => el("li", { text: w })))] : null,
+          g.unjudged_rules.length ? [el("h4", { text: "Rules that could not judge everything" }), el("ul", { class: "bullets" }, g.unjudged_rules.map((u) => el("li", { text: u.rule_id + ": " + plural(u.unknown, "resource") + " unknown" })))] : null));
+
+    const rows = (list, linked) => el("ul", { class: "plain" }, list.map((f) => el("li", null,
+      badge(f.severity), " ",
+      linked ? link("findings", { q: f.id, show: f.id }, f.title) : el("span", { text: f.title }),
+      f.new ? [" ", el("span", { class: "tag warn", text: "new" })] : null,
+      el("div", { class: "muted small", text: [f.resource_label, f.first_seen ? "first seen " + when(f.first_seen) : ""].filter(Boolean).join(" · ") }))));
+
+    return el("div", { class: "stack" },
+      el("h2", { tabindex: -1, text: "Overview" }),
+      banners(data), tiles,
+      el("div", { class: "split" }, cuts, gaps),
+      el("div", { class: "split" },
+        card("Newest findings", data.newest.length ? rows(data.newest, true) : muted(data.taken_at ? "No open findings in what was judged." : "Nothing judged yet.")),
+        card("Resolved since the evaluation before", data.resolved.length
+          ? [rows(data.resolved, false), data.resolved_total > data.resolved.length ? muted("and " + (data.resolved_total - data.resolved.length) + " more") : null]
+          : muted("Nothing was resolved."))));
+  },
+};
+
+// ---------- attack paths ----------
+
+const paths = {
+  async load(params) {
+    const list = await api("/api/findings", { paths: "1", limit: 200 });
+    let id = params.finding;
+    if (!id && list.findings.length) id = list.findings[0].id;
+    let graph = null, finding = null, nodes = list.nodes, missing = false;
+    if (id) {
+      try {
+        [graph, { finding, nodes }] = await Promise.all([api("/api/graph", { finding: id }), api("/api/finding", { id })]);
+      } catch (error) {
+        if (error.status !== 404) throw error;
+        missing = true;
+        graph = null;
+        finding = null;
+      }
+    }
+    return { list, graph, finding, nodes, id, missing };
+  },
+  draw(data) {
+    const { list, graph, finding } = data;
+    const items = list.findings.map((f) => el("li", null,
+      el("a", { class: "item", id: "path-" + f.id, href: address("paths", { finding: f.id }), "aria-current": f.id === data.id ? "true" : false },
+        badge(f.severity), " ", el("strong", { text: f.title }),
+        el("div", { class: "muted small", text: (f.path || []).map((n) => nodeName(list.nodes, n)).join(" → ") }),
+        f.conditional ? el("span", { class: "tag warn", text: "conditional" }) : null)));
+    const choice = card("Paths (" + list.total + ")",
+      list.findings.length === 0 ? muted(list.taken_at ? "No attack path was found in what was judged." : "Nothing judged yet.")
+        : el("div", { class: "scroll", tabindex: -1 }, el("ul", { class: "plain" }, items)),
+      list.total > list.findings.length ? muted("Showing the first " + list.findings.length + ". The findings view has them all.") : null);
+    return el("div", { class: "stack" },
+      el("h2", { tabindex: -1, text: "Attack paths" }),
+      banners(list),
+      el("div", { class: "split narrow-first" }, choice,
+        finding && graph ? pathDetail(finding, graph, data.nodes)
+          : card(null, muted(data.missing ? "That finding is not in the newest evaluation of this workspace." : "Choose a path."))));
+  },
+};
+
+function pathDetail(f, graph, nodes) {
+  const chain = graph.chain || [];
+  const steps = [];
+  chain.forEach((l, i) => {
+    if (i > 0) {
+      const v = l.via || {};
+      steps.push({ cells: [String(i), nodeName(nodes, chain[i - 1].id), relation(v), nodeName(nodes, l.id)] });
+    }
+    for (const w of l.weaknesses) steps.push({ cells: ["weakness", nodeName(nodes, l.id), relation(w), w.label] });
+  });
+  return card(null,
+    el("h3", { tabindex: -1, id: "detail-title" }, badge(f.severity), " ", f.title, " ",
+      f.conditional ? el("span", { class: "tag warn", text: "conditional" }) : null,
+      f.accepted ? el("span", { class: "tag", text: "accepted" }) : null),
+    f.conditional ? el("p", { class: "small", text: "Conditional: a step holds only if a policy condition that Kestrel can not judge is met. It is drawn dashed." }) : null,
+    el("div", { class: "drawing", tabindex: 0, role: "region", "aria-label": "Drawing of the path, left to right. The same steps are in the table below." }, drawChain(chain, nodes)),
+    el("p", { class: "muted small", text: "Read from left to right; a long path scrolls sideways. Dotted boxes are weaknesses of the box above them." }),
+    el("h4", { text: "What this means" }), el("p", { text: f.description }),
+    f.fix ? [el("h4", { text: "Fix" }), el("p", { text: f.fix })] : null,
+    f.accepted ? [el("h4", { text: "Accepted because" }), el("p", { text: f.accepted })] : null,
+    el("h4", { text: "Steps and evidence" }),
+    table(["Step", "From", "Relation", "To"], steps, "Steps of the path"),
+    el("p", { class: "muted small" }, "Rule " + f.rule_id + " · " + f.id + " · first seen " + when(f.first_seen)));
+}
+
+function relation(v) {
+  if (!v.edge) return "then";
+  const notes = [];
+  if (v.conditional) notes.push("conditional" + (v.condition ? ": " + v.condition : ""));
+  if (v.scope === "network") notes.push("reach not confirmed");
+  if (v.ports && v.ports.length) notes.push(v.ports.join(", "));
+  return (VERB[v.edge] || words(v.edge)) + (notes.length ? " (" + notes.join("; ") + ")" : "");
+}
+
+function drawChain(chain, nodes) {
+  const W = 148, H = 50, GAP = 90, TOP = 26, WEAK = 56;
+  const deepest = Math.max(0, ...chain.map((l) => l.weaknesses.length + (l.other_cves ? 1 : 0)));
+  const width = Math.max(1, chain.length) * W + Math.max(0, chain.length - 1) * GAP + 24;
+  const height = TOP + H + deepest * WEAK + 16;
+  const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "group", "aria-label": "Attack path" });
+  const box = (x, y, id, label, sub, kind) => {
+    const a = svg("a", id === "internet" ? {} : { href: address("inventory", { id }) });
+    a.append(svg("title", null, label), svg("rect", { x, y, width: W, height: H, rx: 7, class: kind }),
+      svg("text", { x: x + 9, y: y + 20 }, clip(label, 20)), svg("text", { x: x + 9, y: y + 38, class: "sub" }, clip(sub, 26)));
+    return a;
+  };
+  chain.forEach((l, i) => {
+    const x = 12 + i * (W + GAP);
+    if (i > 0) {
+      const v = l.via || {};
+      const from = x - GAP, y = TOP + H / 2;
+      const state = v.conditional ? " conditional" : "";
+      root.append(svg("path", { class: "line" + state, d: "M" + from + " " + y + " H" + (x - 8) }),
+        svg("path", { class: "head" + state, d: "M" + x + " " + y + " l-9 -5 v10 z" }),
+        svg("text", { x: from + GAP / 2 - 4, y: y - 8, "text-anchor": "middle", class: "sub" }, v.edge ? VERB[v.edge] || words(v.edge) : "then"));
+      const note = v.conditional ? "conditional" : v.scope === "network" ? "not confirmed" : "";
+      if (note) root.append(svg("text", { x: from + GAP / 2 - 4, y: y + 17, "text-anchor": "middle", class: "flag" }, note));
+    }
+    const end = i === chain.length - 1 && i > 0 ? "goal" : i === 0 ? "start" : "";
+    root.append(box(x, TOP, l.id, nodeName(nodes, l.id), words(l.type) || "network", end));
+    const below = l.weaknesses.map((w) => ({ id: w.id, label: w.label, sub: VERB[w.edge] || words(w.edge) }));
+    if (l.other_cves) below.push({ id: l.id, label: "+" + plural(l.other_cves, "more CVE", "more CVEs"), sub: "see the resource" });
+    below.forEach((w, j) => {
+      const y = TOP + H + 8 + j * WEAK;
+      root.append(svg("path", { class: "line weak", d: "M" + (x + 8) + " " + (j ? y - 8 : TOP + H) + " V" + y }),
+        box(x, y, w.id, w.label, w.sub, "weak"));
+    });
+  });
+  return root;
+}
+
+// ---------- findings ----------
+
+function findingItem(f, nodes) {
+  const key = "finding-" + f.id;
+  const body = el("div", { hidden: !opened.has(key), id: "body-" + f.id });
+  const button = el("button", {
+    type: "button", class: "open", id: key, "aria-expanded": String(opened.has(key)), "aria-controls": "body-" + f.id,
+    onclick: () => {
+      if (opened.has(key)) opened.delete(key); else opened.add(key);
+      body.hidden = !opened.has(key);
+      button.setAttribute("aria-expanded", String(!body.hidden));
+    },
+  },
+    el("div", null, badge(f.severity), " ", el("strong", { text: f.title }), " ",
+      f.conditional ? el("span", { class: "tag warn", text: "conditional" }) : null),
+    el("div", { class: "muted small", text: [f.resource_label, f.category, f.source].filter(Boolean).join(" · ") }),
+    f.accepted ? el("div", { class: "small", text: "Accepted: " + f.accepted }) : null);
+  const controls = Object.entries(f.controls || {}).map(([framework, ids]) => framework + " " + ids.join(", ")).join("; ");
+  body.append(
+    el("p", { text: f.description }),
+    f.fix ? el("p", null, el("strong", { text: "Fix: " }), f.fix) : "",
+    f.path && f.path.length > 1 ? el("p", null, el("strong", { text: "Path: " }), f.path.map((id) => nodeName(nodes, id)).join(" → ")) : "",
+    f.evidence && f.evidence.length ? el("p", null, el("strong", { text: "Evidence: " }), f.evidence.map((id) => nodeName(nodes, id)).join(", ")) : "",
+    controls ? el("p", { class: "small muted", text: "Controls: " + controls }) : "",
+    el("p", { class: "small muted", text: "Rule " + f.rule_id + " · " + f.id + " · first seen " + when(f.first_seen) }),
+    el("p", { class: "row" },
+      f.path && f.path.length > 1 ? link("paths", { finding: f.id }, "Show the path") : null,
+      f.resource ? link("inventory", { id: f.resource }, "Open the resource") : null));
+  return el("li", null, button, body);
+}
+
+const findingsView = {
+  async load(params) {
+    const q = { severity: params.severity, category: params.category, source: params.source, q: params.q };
+    const [list, accepted] = await Promise.all([
+      api("/api/findings", Object.assign({ limit: PAGE, offset: params.offset || 0 }, q)),
+      api("/api/findings", Object.assign({ state: "accepted", limit: 200 }, q)),
+    ]);
+    return { list, accepted };
+  },
+  draw(data, params) {
+    const { list, accepted } = data;
+    if (params.show) opened.add("finding-" + params.show);
+    const keep = {};
+    const form = filterForm("findings", keep, [
+      select("severity", "Severity", params.severity, [["", "All"], ...SEVERITIES.map((s) => [s, s.toLowerCase()])]),
+      select("category", "Category", params.category, [["", "All"], ...list.facets.categories.map((c) => [c, c])]),
+      select("source", "Source", params.source, [["", "All"], ...list.facets.sources.map((s) => [s, s])]),
+      search(params.q),
+      el("button", { type: "submit", id: "apply", text: "Apply" }),
+    ]);
+    const current = Object.assign({}, params);
+    delete current.show;
+    const details = el("details", { class: "card", open: opened.has("accepted"), ontoggle: (e) => { if (e.target.open) opened.add("accepted"); else opened.delete("accepted"); } },
+      el("summary", { id: "accepted-summary", text: "Accepted by an exception (" + accepted.total + " of " + list.accepted_total + ")" }),
+      accepted.findings.length ? el("ul", { class: "plain" }, accepted.findings.map((f) => findingItem(f, accepted.nodes))) : muted("None with these filters."));
+    return el("div", { class: "stack" },
+      el("h2", { tabindex: -1, text: "Findings" }),
+      banners(list),
+      card(null, form),
+      card("Open (" + list.total + " of " + list.open_total + ")",
+        list.findings.length ? el("ul", { class: "plain" }, list.findings.map((f) => findingItem(f, list.nodes)))
+          : muted(!list.taken_at ? "Nothing judged yet." : list.open_total ? "No open finding matches these filters." : "No open findings in what was judged."),
+        pager("findings", current, list.total, list.offset, list.limit)),
+      details);
+  },
+};
+
+// ---------- inventory ----------
+
+const inventory = {
+  async load(params) {
+    const list = await api("/api/resources", { type: params.type, source: params.source, q: params.q, limit: PAGE, offset: params.offset || 0 });
+    let detail = null, missing = false;
+    if (params.id) {
+      try {
+        detail = await api("/api/resource", { id: params.id });
+      } catch (error) {
+        if (error.status !== 404) throw error;
+        missing = true;
+      }
+    }
+    return { list, detail, missing };
+  },
+  draw(data, params) {
+    const { list, detail, missing } = data;
+    const filters = Object.assign({}, params);
+    delete filters.id;
+    const form = filterForm("inventory", {}, [
+      select("type", "Type", params.type, [["", "All"], ...list.types.map((t) => [t.name, words(t.name) + " (" + t.count + ")"])]),
+      select("source", "Source", params.source, [["", "All"], ...list.sources.map((s) => [s.name, s.name + " (" + s.count + ")"])]),
+      search(params.q),
+      el("button", { type: "submit", id: "apply", text: "Apply" }),
+    ]);
+    const rows = list.resources.map((r) => ({
+      props: { "aria-current": r.id === params.id ? "true" : false },
+      cells: [
+        [link("inventory", Object.assign({}, filters, { id: r.id }), r.label, { id: "resource-" + r.id }), r.not_read ? [" ", el("span", { class: "tag warn", text: "not read" })] : null],
+        words(r.type), r.source || "—", tri(r.internet_exposed), tri(r.public), String(r.findings),
+      ],
+    }));
+    const listing = card("Resources (" + list.total + ")",
+      list.resources.length ? table(["Name", "Type", "Source", "From internet", "Public", "Findings"], rows, "Resources")
+        : muted(list.taken_at ? "No resource matches." : "Nothing judged yet."),
+      pager("inventory", filters, list.total, list.offset, list.limit));
+    let panel = null;
+    if (detail) panel = resourcePanel(detail, filters);
+    else if (missing) panel = card(null, muted("That resource is not in this workspace."));
+    return el("div", { class: "stack" },
+      el("h2", { tabindex: -1, text: "Inventory" }),
+      banners(list),
+      card(null, form),
+      panel ? el("div", { class: "split wide-first" }, panel, listing) : listing);
+  },
+};
+
+function shownValue(value) {
+  if (Array.isArray(value)) return value.length ? value.join(", ") : "none";
+  if (value === true) return "yes";
+  if (value === false) return "no";
+  return value === "" ? "empty" : String(value);
+}
+
+function resourcePanel(d, filters) {
+  const r = d.resource;
+  const properties = Object.keys(d.properties).sort().map((name) => ({ cells: [el("code", { text: name }), shownValue(d.properties[name])] }));
+  const group = (direction, title) => {
+    const list = d.neighbours.filter((n) => n.direction === direction);
+    if (!list.length) return null;
+    return [el("h4", { text: title }), el("ul", { class: "plain" }, list.map((n) => {
+      const to = n.id === "internet" ? el("span", { text: "Internet" }) : link("inventory", Object.assign({}, filters, { id: n.id }), n.label);
+      return el("li", null, direction === "out" ? [el("span", { class: "muted", text: relation(n) + " " }), to]
+        : [to, el("span", { class: "muted", text: " " + relation(n) + " this" })]);
+    }))];
+  };
+  return el("section", { class: "card", "aria-label": "Resource details" },
+    el("div", { class: "row spread" },
+      el("h3", { tabindex: -1, id: "detail-title", text: r.label }),
+      el("button", { type: "button", id: "close", text: "Close", onclick: () => go("inventory", filters) })),
+    el("p", { class: "muted small", text: [words(r.type), r.source, r.region].filter(Boolean).join(" · ") }),
+    el("p", null, el("code", { text: r.id })),
+    r.not_read ? el("div", { class: "notice" }, el("p", { text: "This resource was named by a source but not read. Its settings are unknown." })) : null,
+    r.internet_exposed ? el("p", null, "Reachable from the internet: ", tri(r.internet_exposed)) : null,
+    r.public ? el("p", null, "Open to anyone: ", tri(r.public)) : null,
+    el("h4", { text: "Findings (" + d.findings.length + ")" }),
+    d.findings.length ? el("ul", { class: "plain" }, d.findings.map((f) => el("li", null, badge(f.severity), " ", link("findings", { q: f.id, show: f.id }, f.title))))
+      : muted("No open finding names it. That is not a statement that it is safe."),
+    el("h4", { text: "Properties" }),
+    properties.length ? table(["Property", "Value"], properties, "Properties") : muted("None were read."),
+    el("p", { class: "muted small", text: "A property that is not listed is unknown." }),
+    group("in", "To this resource"), group("out", "From this resource"),
+    d.neighbours_total > d.neighbours.length ? muted("Showing " + d.neighbours.length + " of " + d.neighbours_total + " neighbours.") : null);
+}
+
+// ---------- identities ----------
+
+const IDENTITY_FILTERS = [["", "All"], ["admin", "Admin"], ["escalates", "Can escalate"], ["external", "External"], ["unused", "Unused"]];
+
+const identities = {
+  load: (params) => api("/api/identities", { filter: params.filter, q: params.q, limit: PAGE, offset: params.offset || 0 }),
+  draw(data, params) {
+    const tabs = el("div", { class: "tiles" }, IDENTITY_FILTERS.map(([value, title]) => {
+      const c = value ? data.counts[value] : null;
+      return el("button", { type: "button", class: "tile", id: "tab-" + (value || "all"), "aria-pressed": String((params.filter || "") === value), onclick: () => go("identities", { filter: value, q: params.q }) },
+        el("b", { text: value ? c.yes : data.all }), el("span", { text: title }),
+        value ? el("div", { class: "small muted", text: c.unknown + " unknown" }) : null);
+    }));
+    const rows = data.identities.map((i) => ({
+      cells: [
+        [link("inventory", { id: i.id }, i.label), i.not_read ? [" ", el("span", { class: "tag warn", text: "not read" })] : null,
+          i.escalation ? el("div", { class: "small muted", text: i.escalation.join(", ") }) : null],
+        words(i.kind) || el("span", { class: "unknown", text: "unknown" }), tri(i.admin), tri(i.escalates), tri(i.external),
+        [tri(i.unused), i.last_used_at ? el("div", { class: "small muted", text: "last used " + when(i.last_used_at) }) : null], tri(i.mfa),
+      ],
+    }));
+    return el("div", { class: "stack" },
+      el("h2", { tabindex: -1, text: "Identities" }),
+      banners(data), tabs,
+      card(null, filterForm("identities", { filter: params.filter }, [search(params.q), el("button", { type: "submit", id: "apply", text: "Apply" })])),
+      card(IDENTITY_FILTERS.find(([v]) => v === (params.filter || ""))[1] + " (" + data.total + ")",
+        params.filter ? el("p", { class: "muted small", text: "Identities that are so come first. Those marked unknown could not be judged and stay listed." }) : null,
+        data.identities.length ? table(["Name", "Kind", "Admin", "Escalates", "External", "Unused 90 days", "MFA"], rows, "Identities")
+          : muted(data.taken_at ? "No identity matches." : "Nothing judged yet."),
+        pager("identities", params, data.total, data.offset, data.limit)));
+  },
+};
+
+// ---------- compliance ----------
+
+const STATUS = [["fail", "Failed"], ["unknown", "Unknown"], ["pass", "Passed"], ["no_resources", "No resources"], ["not_covered", "Not covered"]];
+
+function statusLabel(control) {
+  const names = { pass: "pass", fail: "fail", unknown: "unknown", no_resources: "no resources", not_covered: "not covered" };
+  const text = (names[control.status] || "unknown") + (control.status === "pass" && control.partial ? " (partly checked)" : "");
+  const style = control.status === "pass" ? "pass" : control.status === "fail" ? "fail" : control.status === "unknown" ? "unknown" : "muted";
+  return el("span", { class: style, text });
+}
+
+const compliance = {
+  async load(params) {
+    const first = await api("/api/compliance");
+    const framework = params.framework || (first.frameworks[0] && first.frameworks[0].id);
+    if (!framework) return first;
+    try {
+      return await api("/api/compliance", { framework });
+    } catch (error) {
+      if (error.status !== 404 && error.status !== 503) throw error;
+      return Object.assign(first, { problem: error.message });
+    }
+  },
+  draw(data, params) {
+    const report = data.report;
+    const chosen = params.framework || (report && report.framework.id) || "";
+    const form = filterForm("compliance", {}, [select("framework", "Framework", chosen, data.frameworks.map((f) => [f.id, f.name]))]);
+    const out = [el("h2", { tabindex: -1, text: "Compliance" }), banners(data), card(null, form)];
+    if (data.problem) out.push(card(null, muted(data.problem)));
+    if (report) {
+      const counts = report.counts;
+      out.push(card(null,
+        el("h3", { text: "Kestrel covers " + report.controls_covered + " of " + report.controls_total + " controls" }),
+        el("p", { class: "muted", text: "This reports what rules found in what was scanned. It is not an audit." }),
+        report.list_partial ? el("p", { class: "small", text: "The list here does not hold every control of the framework." }) : null,
+        report.note ? el("p", { class: "small muted", text: report.note }) : null));
+      out.push(el("div", { class: "tiles" }, STATUS.map(([value, title]) => el("button", {
+        type: "button", class: "tile", id: "status-" + value, "aria-pressed": String(params.status === value),
+        onclick: () => go("compliance", { framework: chosen, status: params.status === value ? "" : value }),
+      }, el("b", { class: value === "fail" ? "CRITICAL" : value === "unknown" ? "HIGH" : "", text: counts[value] || 0 }), el("span", { text: title })))));
+      const controls = report.controls.filter((c) => !params.status || c.status === params.status);
+      const rows = controls.map((c) => ({
+        cells: [el("code", { text: c.id }), c.title, statusLabel(c),
+          [c.failed ? c.failed + " failed " : "", c.unknown ? c.unknown + " unknown " : "", c.accepted ? c.accepted + " accepted" : ""].join("") || "—",
+          c.rules ? c.rules.join(", ") : "—"],
+      }));
+      out.push(card("Controls (" + controls.length + " of " + report.controls_total + ")",
+        controls.length ? table(["Control", "What it asks", "Status", "Resources", "Rules"], rows, "Controls") : muted("No control has this status.")));
+    } else if (!data.problem) {
+      out.push(card(null, muted("No framework is available.")));
+    }
+    return el("div", { class: "stack" }, out);
+  },
+};
+
+// ---------- activity ----------
+
+const activity = {
+  load: (params) => api("/api/alerts", { limit: PAGE, offset: params.offset || 0 }),
+  draw(data, params) {
+    const items = data.alerts.map((a) => {
+      const e = a.event || {}, v = a.activity;
+      const facts = [];
+      let who, at;
+      if (v) {
+        at = v.time;
+        // Where the actor is an identity of the graph, it is named by its id.
+        who = !v.actor ? "unknown actor" : v.actor.startsWith("identity:") ? link("inventory", { id: v.actor }, v.actor.split(/[/:]/).pop()) : v.actor;
+        facts.push(["action", v.action], ["target", v.target], ["from", v.source_address], ["account", v.account], ["region", v.region],
+          ["succeeded", v.succeeded === undefined ? "unknown" : v.succeeded ? "yes" : "no"],
+          ["mfa", v.mfa === undefined ? "unknown" : v.mfa ? "yes" : "no"], ["client", v.user_agent]);
+      } else {
+        at = e.timestamp;
+        who = e.container_name || String(e.container_id || "").slice(0, 12) || "host";
+        facts.push(["file", e.filename], ["command", e.comm], ["connected to", e.address ? e.address + ":" + e.port : ""], ["pid", e.pid ? String(e.pid) : ""]);
+      }
+      return el("li", null,
+        el("div", null, badge(a.severity), " ", el("strong", { text: a.message })),
+        el("div", { class: "muted small" }, when(at), " · ", who, [a.source, a.rule_id].filter(Boolean).map((t) => " · " + t)),
+        el("div", { class: "small" }, facts.filter(([, value]) => value).map(([name, value]) => el("div", null, el("span", { class: "muted", text: name + ": " }), el("code", { text: value })))),
+        a.action ? el("div", { class: "small", text: "Kestrel: " + a.action }) : null,
+        el("div", { class: "row" }, el("span", { class: "muted small", text: "Blast radius:" }),
+          (a.blast_radius || []).length ? a.blast_radius.map((t) => el("span", { class: "tag warn", text: words(t) })) : el("span", { class: "unknown", text: "none known" })));
+    });
+    return el("div", { class: "stack" },
+      el("h2", { tabindex: -1, text: "Activity" }),
+      problems(data),
+      card("Runtime and cloud alerts (" + data.total + ")",
+        items.length ? el("ul", { class: "plain" }, items) : muted("No alerts. Kestrel raises them only while kestrel watch runs."),
+        pager("activity", params, data.total, data.offset, data.limit)));
+  },
+};
+
+// ---------- sources ----------
+
+const sources = {
+  load: (params) => api("/api/sources", { limit: PAGE, offset: params.offset || 0 }),
+  draw(data, params) {
+    const rows = data.sources.map((s) => ({
+      cells: [
+        [el("strong", { text: s.label }), el("div", { class: "muted small", text: s.key })],
+        [ago(s.age_seconds), s.old ? [" ", el("span", { class: "tag warn", text: "old" })] : null, el("div", { class: "muted small", text: when(s.taken_at) })],
+        s.complete ? el("span", { class: "pass", text: "complete" }) : el("span", { class: "unknown", text: "incomplete" }),
+        String(s.nodes),
+        s.warnings.length ? el("ul", { class: "bullets" }, s.warnings.slice(0, 20).map((w) => el("li", { text: w })), s.warnings.length > 20 ? el("li", { text: "and " + (s.warnings.length - 20) + " more" }) : null) : "none",
+      ],
+    }));
+    return el("div", { class: "stack" },
+      el("h2", { tabindex: -1, text: "Sources" }),
+      banners(data),
+      card("Sources (" + data.total + ")",
+        data.sources.length ? table(["Source", "Last scan", "Scan", "Resources", "Warnings"], rows, "Sources") : muted("No source has been scanned."),
+        pager("sources", params, data.total, data.offset, data.limit)),
+      data.warnings.length ? card("Warnings of the evaluation (" + data.warnings.length + ")", el("div", { class: "scroll", tabindex: 0, role: "region", "aria-label": "Warnings" }, el("ul", { class: "bullets" }, data.warnings.map((w) => el("li", { text: w }))))) : null);
+  },
+};
+
+const views = { overview, paths, findings: findingsView, inventory, identities, compliance, activity, sources };
+
+// ---------- the page ----------
+
+function signature(data) {
+  return JSON.stringify(data, (name, value) => (name === "age_seconds" ? undefined : value));
+}
+
+// draw shows the view of the address. A background refresh leaves the page alone
+// when nothing changed, and keeps the focus where it was when something did.
+async function draw(background, arrived) {
+  clearTimeout(timer);
+  const mine = ++turn;
+  const { view, params } = here();
+  const nav = document.getElementById("nav");
+  for (const a of nav.querySelectorAll("a")) a.setAttribute("aria-current", a.dataset.view === view ? "page" : "false");
+  try {
+    const data = await views[view].load(params);
+    if (mine !== turn) return;
+    const next = view + location.hash + workspace + signature(data);
+    if (!background || next !== shown) {
+      const focused = document.activeElement && document.activeElement.id;
+      const scrolled = [window.scrollX, window.scrollY];
+      main.replaceChildren(views[view].draw(data, params));
+      shown = next;
+      window.scrollTo(scrolled[0], scrolled[1]);
+      const again = focused && focused !== "main" && document.getElementById(focused);
+      const picked = focused && (focused.startsWith("resource-") || focused.startsWith("path-"));
+      const detail = !background && (params.id || params.finding) && document.getElementById("detail-title");
+      if (detail && (arrived || !again || picked)) detail.focus();
+      else if (again) again.focus({ preventScroll: true });
+      else if (arrived) main.querySelector("h2").focus({ preventScroll: true });
+      document.title = VIEWS.find(([v]) => v === view)[1] + " · Kestrel";
+    }
+    if (data.taken_at !== undefined || (data.list && data.list.taken_at !== undefined)) {
+      const h = data.list || data;
+      statusLine.textContent = h.taken_at ? "Evaluated " + when(h.taken_at) + (h.complete ? "" : " · incomplete") : "Nothing evaluated yet";
+    } else {
+      statusLine.textContent = "";
+    }
+  } catch (error) {
+    if (mine !== turn) return;
+    if (error instanceof SignedOut) return signIn("Your session ended. Sign in again.");
+    statusLine.textContent = "Cannot load: " + error.message;
+    if (!background) {
+      shown = "";
+      main.replaceChildren(card(null, el("h2", { tabindex: -1, text: "This page could not be loaded" }), muted(error.message)));
+    }
+  }
+  timer = setTimeout(() => draw(true), 10000);
+}
+
+function signIn(message) {
+  clearTimeout(timer);
+  turn++;
+  me = null;
+  workspace = "";
+  shown = "";
+  opened.clear();
+  document.getElementById("nav").hidden = true;
+  document.getElementById("account").hidden = true;
+  document.getElementById("workspace-box").hidden = true;
+  statusLine.textContent = "";
+  const error = el("p", { class: "error", role: "alert", text: message || "" });
+  const name = el("input", { type: "text", id: "name", name: "name", autocomplete: "username", autocapitalize: "none", spellcheck: "false", required: true, maxlength: 64 });
+  const password = el("input", { type: "password", id: "password", name: "password", autocomplete: "current-password", required: true, maxlength: 1024 });
+  const submit = el("button", { type: "submit", class: "primary", text: "Sign in" });
+  const form = el("form", {
+    onsubmit: async (event) => {
+      event.preventDefault();
+      submit.disabled = true;
+      error.textContent = "";
+      try {
+        const response = await fetch("/api/login", {
+          method: "POST", credentials: "same-origin", cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: name.value, password: password.value }),
+        });
+        if (!response.ok) {
+          error.textContent = (await response.text()).trim();
+          submit.disabled = false;
+          password.value = "";
+          password.focus();
+          return;
+        }
+        enter(await response.json());
+      } catch (failure) {
+        error.textContent = "Cannot reach Kestrel: " + failure.message;
+        submit.disabled = false;
+      }
+    },
+  },
+    el("label", null, "Name", name), el("label", null, "Password", password), error, submit);
+  main.replaceChildren(el("section", { class: "card login" }, el("h2", { text: "Sign in" }), el("p", { class: "muted", text: "Accounts are made on the hub's command line." }), form));
+  document.title = "Sign in · Kestrel";
+  name.focus();
+}
+
+function enter(who) {
+  me = who;
+  workspace = me.hub ? me.workspace : "";
+  try {
+    const kept = sessionStorage.getItem("workspace");
+    if (me.hub && kept && me.workspaces.includes(kept)) workspace = kept;
+  } catch (error) { /* storage may be turned off */ }
+  const nav = document.getElementById("nav");
+  nav.replaceChildren(...VIEWS.map(([view, title]) => el("a", { href: "#" + view, "data-view": view, text: title })));
+  nav.hidden = false;
+  document.getElementById("account").hidden = !me.hub;
+  document.getElementById("who").textContent = me.hub ? me.user + " (" + me.role + ")" : "";
+  const box = document.getElementById("workspace");
+  box.replaceChildren(...me.workspaces.map((w) => el("option", { value: w, text: w })));
+  box.value = workspace || me.workspace;
+  document.getElementById("workspace-box").hidden = !me.hub || me.workspaces.length < 2;
+  draw(false, true);
+}
+
+document.getElementById("workspace").addEventListener("change", (event) => {
+  workspace = event.target.value;
+  try { sessionStorage.setItem("workspace", workspace); } catch (error) { /* as above */ }
+  opened.clear();
+  main.replaceChildren();
+  go(here().view, null);
+});
+
+document.getElementById("logout").addEventListener("click", async () => {
+  try {
+    const response = await fetch("/api/logout", { method: "POST", credentials: "same-origin", headers: { "X-CSRF-Token": me.csrf } });
+    if (!response.ok && response.status !== 401) throw new Error((await response.text()).trim());
+    history.replaceState(null, "", location.pathname);
+    signIn("");
+  } catch (error) {
+    statusLine.textContent = "Sign out failed: " + error.message;
+  }
+});
+
+document.getElementById("skip").addEventListener("click", (event) => {
+  event.preventDefault();
+  main.focus();
+});
+
+let lastView = here().view;
+window.addEventListener("hashchange", () => {
+  if (!me) return;
+  const view = here().view;
+  const arrived = view !== lastView;
+  lastView = view;
+  if (arrived) window.scrollTo(0, 0);
+  draw(false, arrived);
+});
+
+(async function start() {
+  try {
+    enter(await api("/api/me"));
+  } catch (error) {
+    if (error instanceof SignedOut) signIn("");
+    else statusLine.textContent = "Cannot reach Kestrel: " + error.message;
+  }
+})();
 </script>
 </body>
 </html>

@@ -1,0 +1,112 @@
+name: nist-csf-2.0
+title: "NIST Cybersecurity Framework 2.0"
+listed: complete
+note: "The 106 subcategories of the Core. Descriptions are Kestrel's own."
+partial: true
+controls:
+  - {id: "GV.OC-01", text: "The mission shapes risk management"}
+  - {id: "GV.OC-02", text: "Needs of inside and outside parties are understood"}
+  - {id: "GV.OC-03", text: "Legal and contract duties are managed"}
+  - {id: "GV.OC-04", text: "What others rely on the organization for is known"}
+  - {id: "GV.OC-05", text: "What the organization relies on is known"}
+  - {id: "GV.RM-01", text: "Risk objectives are agreed"}
+  - {id: "GV.RM-02", text: "Risk appetite and tolerance are stated"}
+  - {id: "GV.RM-03", text: "Cyber risk is part of enterprise risk"}
+  - {id: "GV.RM-04", text: "Direction on responses to risk is set"}
+  - {id: "GV.RM-05", text: "Lines of communication about risk exist"}
+  - {id: "GV.RM-06", text: "Risks are calculated and ranked in one way"}
+  - {id: "GV.RM-07", text: "Opportunities are part of risk talk"}
+  - {id: "GV.RR-01", text: "Leaders are accountable for cyber risk"}
+  - {id: "GV.RR-02", text: "Roles and authority are set and enforced"}
+  - {id: "GV.RR-03", text: "Resources match the strategy"}
+  - {id: "GV.RR-04", text: "Security is part of human resource practice"}
+  - {id: "GV.PO-01", text: "A security policy is set and enforced"}
+  - {id: "GV.PO-02", text: "The policy is reviewed and updated"}
+  - {id: "GV.OV-01", text: "Results of the strategy are reviewed"}
+  - {id: "GV.OV-02", text: "The strategy is adjusted to cover what is needed"}
+  - {id: "GV.OV-03", text: "Performance of risk management is measured"}
+  - {id: "GV.SC-01", text: "A supply chain risk programme exists"}
+  - {id: "GV.SC-02", text: "Security roles of suppliers and partners are set"}
+  - {id: "GV.SC-03", text: "Supply chain risk is part of risk management"}
+  - {id: "GV.SC-04", text: "Suppliers are known and ranked"}
+  - {id: "GV.SC-05", text: "Security requirements are in supplier contracts"}
+  - {id: "GV.SC-06", text: "Suppliers are vetted before the relationship"}
+  - {id: "GV.SC-07", text: "Supplier risks are tracked during the relationship"}
+  - {id: "GV.SC-08", text: "Suppliers take part in incident planning"}
+  - {id: "GV.SC-09", text: "Supply chain security is watched over the life cycle"}
+  - {id: "GV.SC-10", text: "The end of a supplier relationship is planned"}
+  - {id: "ID.AM-01", text: "Hardware is inventoried"}
+  - {id: "ID.AM-02", text: "Software, services and systems are inventoried"}
+  - {id: "ID.AM-03", text: "Network and data flows are mapped"}
+  - {id: "ID.AM-04", text: "Services of suppliers are inventoried"}
+  - {id: "ID.AM-05", text: "Assets are ranked by importance"}
+  - {id: "ID.AM-07", text: "Data and its description are inventoried"}
+  - {id: "ID.AM-08", text: "Assets are managed over their life cycle"}
+  - {id: "ID.RA-01", text: "Vulnerabilities of assets are found and recorded"}
+  - {id: "ID.RA-02", text: "Threat intelligence is received"}
+  - {id: "ID.RA-03", text: "Threats are identified and recorded"}
+  - {id: "ID.RA-04", text: "Impact and likelihood are estimated"}
+  - {id: "ID.RA-05", text: "Risk is worked out to rank responses"}
+  - {id: "ID.RA-06", text: "Risk responses are chosen and tracked"}
+  - {id: "ID.RA-07", text: "Changes and exceptions are assessed and recorded"}
+  - {id: "ID.RA-08", text: "Vulnerability disclosures are handled"}
+  - {id: "ID.RA-09", text: "Hardware and software are checked for authenticity"}
+  - {id: "ID.RA-10", text: "Critical suppliers are assessed before buying"}
+  - {id: "ID.IM-01", text: "Improvements come from evaluations"}
+  - {id: "ID.IM-02", text: "Improvements come from tests and exercises"}
+  - {id: "ID.IM-03", text: "Improvements come from daily operations"}
+  - {id: "ID.IM-04", text: "Incident and other security plans are kept and improved"}
+  - {id: "PR.AA-01", text: "Identities and credentials are managed"}
+  - {id: "PR.AA-02", text: "Identities are proofed and bound to credentials"}
+  - {id: "PR.AA-03", text: "Users, services and hardware are authenticated"}
+  - {id: "PR.AA-04", text: "Identity assertions are protected and verified"}
+  - {id: "PR.AA-05", text: "Permissions follow least privilege and separation of duties"}
+  - {id: "PR.AA-06", text: "Physical access is managed"}
+  - {id: "PR.AT-01", text: "Staff are aware and trained"}
+  - {id: "PR.AT-02", text: "Specialist roles are trained"}
+  - {id: "PR.DS-01", text: "Data at rest is protected"}
+  - {id: "PR.DS-02", text: "Data in transit is protected"}
+  - {id: "PR.DS-10", text: "Data in use is protected"}
+  - {id: "PR.DS-11", text: "Backups are made, protected and tested"}
+  - {id: "PR.PS-01", text: "Configuration is managed"}
+  - {id: "PR.PS-02", text: "Software is maintained and removed as risk requires"}
+  - {id: "PR.PS-03", text: "Hardware is maintained and removed as risk requires"}
+  - {id: "PR.PS-04", text: "Logs are produced for monitoring"}
+  - {id: "PR.PS-05", text: "Unauthorized software can not be installed or run"}
+  - {id: "PR.PS-06", text: "Secure development practices are followed"}
+  - {id: "PR.IR-01", text: "Networks are protected from unauthorized access and use"}
+  - {id: "PR.IR-02", text: "Assets are protected from environmental threats"}
+  - {id: "PR.IR-03", text: "Resilience is built in for normal and bad conditions"}
+  - {id: "PR.IR-04", text: "Capacity is enough to stay available"}
+  - {id: "DE.CM-01", text: "Networks are monitored"}
+  - {id: "DE.CM-02", text: "The physical environment is monitored"}
+  - {id: "DE.CM-03", text: "Activity of people and use of technology are monitored"}
+  - {id: "DE.CM-06", text: "Activity of outside service providers is monitored"}
+  - {id: "DE.CM-09", text: "Computers, software, runtimes and their data are monitored"}
+  - {id: "DE.AE-02", text: "Suspicious events are analysed"}
+  - {id: "DE.AE-03", text: "Information from several sources is correlated"}
+  - {id: "DE.AE-04", text: "Impact and scope of events are estimated"}
+  - {id: "DE.AE-06", text: "Event information reaches those who need it"}
+  - {id: "DE.AE-07", text: "Threat intelligence is used in analysis"}
+  - {id: "DE.AE-08", text: "Incidents are declared by set criteria"}
+  - {id: "RS.MA-01", text: "The incident plan is carried out"}
+  - {id: "RS.MA-02", text: "Incident reports are triaged"}
+  - {id: "RS.MA-03", text: "Incidents are categorised and ranked"}
+  - {id: "RS.MA-04", text: "Incidents are escalated"}
+  - {id: "RS.MA-05", text: "Criteria to start recovery are applied"}
+  - {id: "RS.AN-03", text: "The cause of an incident is analysed"}
+  - {id: "RS.AN-06", text: "Actions of the investigation are recorded"}
+  - {id: "RS.AN-07", text: "Incident data is collected and kept intact"}
+  - {id: "RS.AN-08", text: "The size of an incident is estimated and checked"}
+  - {id: "RS.CO-02", text: "Inside and outside parties are notified"}
+  - {id: "RS.CO-03", text: "Information is shared with chosen parties"}
+  - {id: "RS.MI-01", text: "Incidents are contained"}
+  - {id: "RS.MI-02", text: "Incidents are eradicated"}
+  - {id: "RC.RP-01", text: "The recovery plan is carried out"}
+  - {id: "RC.RP-02", text: "Recovery actions are chosen, scoped and ranked"}
+  - {id: "RC.RP-03", text: "Backups are checked before use"}
+  - {id: "RC.RP-04", text: "Critical functions and risk set the order after an incident"}
+  - {id: "RC.RP-05", text: "Restored assets are verified and service confirmed"}
+  - {id: "RC.RP-06", text: "The end of recovery is declared and documented"}
+  - {id: "RC.CO-03", text: "Recovery progress is reported"}
+  - {id: "RC.CO-04", text: "Public updates on recovery are shared"}

@@ -1,0 +1,827 @@
+# Rules for the audit logs of clouds and clusters. An event holds who called
+# what, on what and whether it worked. It does not hold the request, so no rule
+# here says what a call changed something to.
+#
+# Controls on these rules say which control an alert bears on. A compliance report
+# does not count them: an alert is about what happened, not about how things are.
+activity_rules:
+  # AWS: "<eventSource>:<eventName>".
+  - id: CLOUD-AWS-001
+    severity: HIGH
+    title: "CloudTrail trail or event data store stopped or deleted"
+    provider: aws
+    actions:
+      - "cloudtrail.amazonaws.com:StopLogging"
+      - "cloudtrail.amazonaws.com:DeleteTrail"
+      - "cloudtrail.amazonaws.com:StopEventDataStoreIngestion"
+      - "cloudtrail.amazonaws.com:DeleteEventDataStore"
+    where: [{field: succeeded, is: true}]
+    fix: "Start logging again or recreate the trail, and find out why the actor turned it off."
+    controls: {cis-aws-5.0.0: ["4.5"], pci-dss-4.0: ["10.2.1"], soc2: [CC7.2], iso-27001-2022: [A.8.15], nist-csf-2.0: [DE.CM-09]}
+
+  - id: CLOUD-AWS-002
+    severity: MEDIUM
+    title: "CloudTrail trail, event data store or event selection changed"
+    provider: aws
+    actions:
+      - "cloudtrail.amazonaws.com:UpdateTrail"
+      - "cloudtrail.amazonaws.com:PutEventSelectors"
+      - "cloudtrail.amazonaws.com:PutInsightSelectors"
+      - "cloudtrail.amazonaws.com:UpdateEventDataStore"
+    where: [{field: succeeded, is: true}]
+    fix: "Check that the trail still covers all regions and management events."
+    controls: {cis-aws-5.0.0: ["4.5"], soc2: [CC7.2], iso-27001-2022: [A.8.15]}
+
+  - id: CLOUD-AWS-003
+    severity: HIGH
+    title: "Root user used"
+    provider: aws
+    actions: ["*"]
+    where: [{field: root, is: true}]
+    fix: "Use an identity with only the rights the task needs, and keep the root user for the few tasks that require it."
+    controls: {cis-aws-5.0.0: ["1.6", "4.3"], soc2: [CC6.3], iso-27001-2022: [A.8.2], nist-csf-2.0: [PR.AA-05]}
+
+  - id: CLOUD-AWS-004
+    severity: HIGH
+    title: "Console sign-in for which AWS recorded no MFA"
+    provider: aws
+    actions: ["signin.amazonaws.com:ConsoleLogin"]
+    where: [{field: succeeded, is: true}, {field: mfa, is: false}]
+    fix: "Require MFA for the user. A sign-in through an identity provider also reads as no MFA here; check the provider then."
+    controls: {cis-aws-5.0.0: ["4.2"], pci-dss-4.0: ["8.4.2"], soc2: [CC6.1], iso-27001-2022: [A.8.5], nist-csf-2.0: [PR.AA-03]}
+
+  - id: CLOUD-AWS-005
+    severity: MEDIUM
+    title: "Repeated failed console sign-ins"
+    provider: aws
+    actions: ["signin.amazonaws.com:ConsoleLogin"]
+    where: [{field: succeeded, is: false}]
+    count: 5
+    within_minutes: 10
+    fix: "Check whether the user is being guessed at, and block the source address if so."
+    controls: {cis-aws-5.0.0: ["4.6"], soc2: [CC7.2], iso-27001-2022: [A.8.16]}
+
+  - id: CLOUD-AWS-006
+    severity: MEDIUM
+    title: "Many failed calls by one actor in a short time"
+    provider: aws
+    actions: ["*"]
+    where: [{field: succeeded, is: false}]
+    count: 20
+    within_minutes: 5
+    fix: "Check what the actor tried. A burst of refused calls is what probing with a stolen key looks like, and also what a broken job looks like."
+    controls: {cis-aws-5.0.0: ["4.1"], soc2: [CC7.2], iso-27001-2022: [A.8.16], nist-csf-2.0: [DE.CM-03]}
+
+  - id: CLOUD-AWS-007
+    severity: MEDIUM
+    title: "Long-lived credential of a user created or changed"
+    provider: aws
+    actions:
+      - "iam.amazonaws.com:CreateAccessKey"
+      - "iam.amazonaws.com:UpdateAccessKey"
+      - "iam.amazonaws.com:CreateServiceSpecificCredential"
+      - "iam.amazonaws.com:ResetServiceSpecificCredential"
+      - "iam.amazonaws.com:UploadSSHPublicKey"
+    where: [{field: succeeded, is: true}]
+    fix: "Check that the key was asked for, above all when the actor is not the user it belongs to. Prefer roles to keys."
+    controls: {soc2: [CC6.2], iso-27001-2022: [A.5.17], nist-csf-2.0: [PR.AA-01]}
+
+  - id: CLOUD-AWS-008
+    severity: MEDIUM
+    title: "IAM rights, permissions boundary or role trust changed"
+    provider: aws
+    actions:
+      - "iam.amazonaws.com:AttachUserPolicy"
+      - "iam.amazonaws.com:AttachRolePolicy"
+      - "iam.amazonaws.com:AttachGroupPolicy"
+      - "iam.amazonaws.com:PutUserPolicy"
+      - "iam.amazonaws.com:PutRolePolicy"
+      - "iam.amazonaws.com:PutGroupPolicy"
+      - "iam.amazonaws.com:AddUserToGroup"
+      - "iam.amazonaws.com:CreatePolicyVersion"
+      - "iam.amazonaws.com:SetDefaultPolicyVersion"
+      - "iam.amazonaws.com:UpdateAssumeRolePolicy"
+      - "iam.amazonaws.com:DetachUserPolicy"
+      - "iam.amazonaws.com:DetachRolePolicy"
+      - "iam.amazonaws.com:DetachGroupPolicy"
+      - "iam.amazonaws.com:DeleteUserPolicy"
+      - "iam.amazonaws.com:DeleteRolePolicy"
+      - "iam.amazonaws.com:DeleteGroupPolicy"
+      - "iam.amazonaws.com:PutRolePermissionsBoundary"
+      - "iam.amazonaws.com:PutUserPermissionsBoundary"
+      - "iam.amazonaws.com:DeleteRolePermissionsBoundary"
+      - "iam.amazonaws.com:DeleteUserPermissionsBoundary"
+      - "iam.amazonaws.com:CreateRole"
+      - "iam.amazonaws.com:AddRoleToInstanceProfile"
+    where: [{field: succeeded, is: true}]
+    fix: "Read the policy that was attached or written, and take back what was not asked for. It may give full control."
+    controls: {cis-aws-5.0.0: ["4.4"], soc2: [CC6.3], iso-27001-2022: [A.5.18], nist-csf-2.0: [PR.AA-05]}
+
+  - id: CLOUD-AWS-009
+    severity: HIGH
+    title: "Block Public Access removed from a bucket or the account"
+    provider: aws
+    actions:
+      - "s3.amazonaws.com:DeleteBucketPublicAccessBlock"
+      - "s3.amazonaws.com:DeleteAccountPublicAccessBlock"
+    where: [{field: succeeded, is: true}]
+    fix: "Turn Block Public Access on again, then check the bucket policy and access list."
+    controls: {cis-aws-5.0.0: ["2.1.4"], pci-dss-4.0: ["1.4.4"], soc2: [CC6.6], iso-27001-2022: [A.8.3]}
+
+  - id: CLOUD-AWS-010
+    severity: LOW
+    title: "Bucket policy, access list or ownership setting changed"
+    provider: aws
+    actions:
+      - "s3.amazonaws.com:PutBucketPolicy"
+      - "s3.amazonaws.com:PutBucketAcl"
+      - "s3.amazonaws.com:DeleteBucketPolicy"
+      - "s3.amazonaws.com:PutBucketOwnershipControls"
+      - "s3.amazonaws.com:DeleteBucketOwnershipControls"
+    where: [{field: succeeded, is: true}]
+    fix: "Check that the new policy does not open the bucket to others. The next scan judges it."
+    controls: {cis-aws-5.0.0: ["4.8"], soc2: [CC6.1], iso-27001-2022: [A.8.3]}
+
+  - id: CLOUD-AWS-011
+    severity: MEDIUM
+    title: "Security group rule added or changed"
+    provider: aws
+    actions:
+      - "ec2.amazonaws.com:AuthorizeSecurityGroupIngress"
+      - "ec2.amazonaws.com:ModifySecurityGroupRules"
+      - "ec2.amazonaws.com:AuthorizeSecurityGroupEgress"
+    where: [{field: succeeded, is: true}]
+    fix: "Check the sources and ports of the rule; it may admit every address. The next scan judges it."
+    controls: {cis-aws-5.0.0: ["4.10"], pci-dss-4.0: ["1.2.2"], soc2: [CC6.6], iso-27001-2022: [A.8.20]}
+
+  - id: CLOUD-AWS-012
+    severity: MEDIUM
+    title: "Sharing of a snapshot or machine image changed"
+    provider: aws
+    actions:
+      - "ec2.amazonaws.com:ModifySnapshotAttribute"
+      - "ec2.amazonaws.com:ModifyImageAttribute"
+      - "rds.amazonaws.com:ModifyDBSnapshotAttribute"
+      - "rds.amazonaws.com:ModifyDBClusterSnapshotAttribute"
+    where: [{field: succeeded, is: true}]
+    fix: "Check which accounts may now use it. A copy taken by another account can not be taken back."
+    controls: {soc2: [CC6.1], iso-27001-2022: [A.5.14]}
+
+  - id: CLOUD-AWS-013
+    severity: HIGH
+    title: "Threat detection, configuration recording or scanning turned off"
+    provider: aws
+    actions:
+      - "guardduty.amazonaws.com:DeleteDetector"
+      - "config.amazonaws.com:StopConfigurationRecorder"
+      - "config.amazonaws.com:DeleteConfigurationRecorder"
+      - "config.amazonaws.com:DeleteDeliveryChannel"
+      - "securityhub.amazonaws.com:DisableSecurityHub"
+      - "access-analyzer.amazonaws.com:DeleteAnalyzer"
+      - "macie2.amazonaws.com:DisableMacie"
+      - "inspector2.amazonaws.com:Disable"
+    where: [{field: succeeded, is: true}]
+    fix: "Turn the service on again and find out why the actor turned it off."
+    controls: {cis-aws-5.0.0: ["4.9"], soc2: [CC7.1], iso-27001-2022: [A.8.16], nist-csf-2.0: [DE.CM-09]}
+
+  - id: CLOUD-AWS-014
+    severity: HIGH
+    title: "KMS key disabled, scheduled for deletion or its key material deleted"
+    provider: aws
+    actions:
+      - "kms.amazonaws.com:ScheduleKeyDeletion"
+      - "kms.amazonaws.com:DisableKey"
+      - "kms.amazonaws.com:DeleteImportedKeyMaterial"
+    where: [{field: succeeded, is: true}]
+    fix: "Cancel the deletion or enable the key if this was not meant. Data encrypted with a deleted key is lost."
+    controls: {cis-aws-5.0.0: ["4.7"], soc2: [A1.2], iso-27001-2022: [A.8.24]}
+
+  - id: CLOUD-AWS-015
+    severity: MEDIUM
+    title: "Console password of a user set or changed"
+    provider: aws
+    actions:
+      - "iam.amazonaws.com:CreateLoginProfile"
+      - "iam.amazonaws.com:UpdateLoginProfile"
+    where: [{field: succeeded, is: true}]
+    fix: "Check that the password was asked for, above all when the actor is not the user. It lets a user made for programs sign in to the console."
+    controls: {soc2: [CC6.2], iso-27001-2022: [A.5.17], nist-csf-2.0: [PR.AA-01]}
+
+  - id: CLOUD-AWS-016
+    severity: MEDIUM
+    title: "MFA device of a user deactivated or deleted"
+    provider: aws
+    actions:
+      - "iam.amazonaws.com:DeactivateMFADevice"
+      - "iam.amazonaws.com:DeleteVirtualMFADevice"
+    where: [{field: succeeded, is: true}]
+    fix: "Register a device again, and check that the user asked for the removal."
+    controls: {pci-dss-4.0: ["8.4.2"], soc2: [CC6.1], iso-27001-2022: [A.8.5], nist-csf-2.0: [PR.AA-03]}
+
+  - id: CLOUD-AWS-017
+    severity: MEDIUM
+    title: "Block Public Access settings changed"
+    provider: aws
+    actions:
+      - "s3.amazonaws.com:PutBucketPublicAccessBlock"
+      - "s3.amazonaws.com:PutAccountPublicAccessBlock"
+    where: [{field: succeeded, is: true}]
+    fix: "Check that all four settings are still on. The next scan judges them."
+    controls: {cis-aws-5.0.0: ["2.1.4"], soc2: [CC6.6], iso-27001-2022: [A.8.3]}
+
+  - id: CLOUD-AWS-018
+    severity: MEDIUM
+    title: "Threat detection, recording or key rotation settings changed"
+    provider: aws
+    actions:
+      - "guardduty.amazonaws.com:UpdateDetector"
+      - "guardduty.amazonaws.com:UpdateMemberDetectors"
+      - "guardduty.amazonaws.com:CreateFilter"
+      - "guardduty.amazonaws.com:UpdateFilter"
+      - "guardduty.amazonaws.com:CreateIPSet"
+      - "guardduty.amazonaws.com:UpdateIPSet"
+      - "guardduty.amazonaws.com:DeletePublishingDestination"
+      - "guardduty.amazonaws.com:UpdatePublishingDestination"
+      - "guardduty.amazonaws.com:StopMonitoringMembers"
+      - "guardduty.amazonaws.com:DisassociateMembers"
+      - "guardduty.amazonaws.com:DeleteMembers"
+      - "guardduty.amazonaws.com:DisassociateFromAdministratorAccount"
+      - "guardduty.amazonaws.com:DisassociateFromMasterAccount"
+      - "config.amazonaws.com:PutConfigurationRecorder"
+      - "config.amazonaws.com:PutDeliveryChannel"
+      - "securityhub.amazonaws.com:BatchDisableStandards"
+      - "securityhub.amazonaws.com:UpdateStandardsControl"
+      - "kms.amazonaws.com:DisableKeyRotation"
+    where: [{field: succeeded, is: true}]
+    fix: "Check that detectors, recorders and standards still cover what they did, and that no filter or address list hides findings."
+    controls: {cis-aws-5.0.0: ["4.9"], soc2: [CC7.1], iso-27001-2022: [A.8.16], nist-csf-2.0: [DE.CM-09]}
+
+  - id: CLOUD-AWS-019
+    severity: LOW
+    title: "Policy that lets others use a key, secret, image or function changed"
+    provider: aws
+    actions:
+      - "kms.amazonaws.com:PutKeyPolicy"
+      - "secretsmanager.amazonaws.com:PutResourcePolicy"
+      - "ecr.amazonaws.com:SetRepositoryPolicy"
+      - "lambda.amazonaws.com:AddPermission*"
+      - "lambda.amazonaws.com:AddLayerVersionPermission*"
+      - "ram.amazonaws.com:CreateResourceShare"
+    where: [{field: succeeded, is: true}]
+    fix: "Check who the policy lets in, above all other accounts and everyone. The next scan judges it."
+    controls: {soc2: [CC6.1], iso-27001-2022: [A.8.3]}
+
+  - id: CLOUD-AWS-020
+    severity: MEDIUM
+    title: "Flow logs, a log group or a log stream deleted"
+    provider: aws
+    actions:
+      - "ec2.amazonaws.com:DeleteFlowLogs"
+      - "logs.amazonaws.com:DeleteLogGroup"
+      - "logs.amazonaws.com:DeleteLogStream"
+    where: [{field: succeeded, is: true}]
+    fix: "Restore the logging if this was not meant; what was deleted is gone."
+    controls: {cis-aws-5.0.0: ["3.7"], pci-dss-4.0: ["10.3.2"], soc2: [CC7.2], iso-27001-2022: [A.8.15]}
+
+  - id: CLOUD-AWS-021
+    severity: MEDIUM
+    title: "Sign-in through an identity provider set up or changed"
+    provider: aws
+    actions:
+      - "iam.amazonaws.com:CreateSAMLProvider"
+      - "iam.amazonaws.com:UpdateSAMLProvider"
+      - "iam.amazonaws.com:CreateOpenIDConnectProvider"
+      - "iam.amazonaws.com:UpdateOpenIDConnectProviderThumbprint"
+      - "iam.amazonaws.com:AddClientIDToOpenIDConnectProvider"
+    where: [{field: succeeded, is: true}]
+    fix: "Check that the provider is yours. Whoever controls it can sign in as the roles that trust it."
+    controls: {soc2: [CC6.2], iso-27001-2022: [A.5.16], nist-csf-2.0: [PR.AA-01]}
+
+  - id: CLOUD-AWS-022
+    severity: MEDIUM
+    title: "Network ACL entry added, changed or removed"
+    provider: aws
+    actions:
+      - "ec2.amazonaws.com:CreateNetworkAclEntry"
+      - "ec2.amazonaws.com:ReplaceNetworkAclEntry"
+      - "ec2.amazonaws.com:DeleteNetworkAclEntry"
+    where: [{field: succeeded, is: true}]
+    fix: "Check what the network ACL now lets through. The next scan judges it."
+    controls: {cis-aws-5.0.0: ["4.11"], soc2: [CC6.6], iso-27001-2022: [A.8.20]}
+
+  - id: CLOUD-AWS-023
+    severity: LOW
+    title: "Copying, expiry, versioning, logging or encryption of a bucket changed"
+    provider: aws
+    actions:
+      - "s3.amazonaws.com:PutBucketReplication"
+      - "s3.amazonaws.com:PutBucketLifecycle"
+      - "s3.amazonaws.com:PutBucketVersioning"
+      - "s3.amazonaws.com:PutBucketLogging"
+      - "s3.amazonaws.com:PutBucketEncryption"
+      - "s3.amazonaws.com:DeleteBucketEncryption"
+    where: [{field: succeeded, is: true}]
+    fix: "Check that data is not copied elsewhere or set to expire, and that versions and access logs are still kept."
+    controls: {soc2: [C1.1], iso-27001-2022: [A.8.13]}
+
+  # Google Cloud: "<serviceName>:<methodName>".
+  - id: CLOUD-GCP-001
+    severity: HIGH
+    title: "Log sink, log bucket or log deleted"
+    provider: gcp
+    actions:
+      - "logging.googleapis.com:google.logging.v2.ConfigServiceV2.DeleteSink"
+      - "logging.googleapis.com:google.logging.v2.ConfigServiceV2.DeleteBucket"
+      - "logging.googleapis.com:google.logging.v2.LoggingServiceV2.DeleteLog"
+    where: [{field: succeeded, is: true}]
+    fix: "Recreate the sink or restore the log bucket, and find out why the actor removed it."
+    controls: {cis-gcp-4.0.0: ["2.2"], pci-dss-4.0: ["10.3.2"], soc2: [CC7.2], iso-27001-2022: [A.8.15], nist-csf-2.0: [DE.CM-09]}
+
+  - id: CLOUD-GCP-002
+    severity: MEDIUM
+    title: "Log sink, log exclusion or log bucket changed"
+    provider: gcp
+    actions:
+      - "logging.googleapis.com:google.logging.v2.ConfigServiceV2.UpdateSink"
+      - "logging.googleapis.com:google.logging.v2.ConfigServiceV2.CreateExclusion"
+      - "logging.googleapis.com:google.logging.v2.ConfigServiceV2.UpdateExclusion"
+      - "logging.googleapis.com:google.logging.v2.ConfigServiceV2.UpdateBucket"
+    where: [{field: succeeded, is: true}]
+    fix: "Check that the filter does not leave out audit entries."
+    controls: {cis-gcp-4.0.0: ["2.2"], soc2: [CC7.2], iso-27001-2022: [A.8.15]}
+
+  - id: CLOUD-GCP-003
+    severity: MEDIUM
+    title: "Service account key created, uploaded or enabled"
+    provider: gcp
+    actions:
+      - "iam.googleapis.com:google.iam.admin.v1.CreateServiceAccountKey"
+      - "iam.googleapis.com:google.iam.admin.v1.UploadServiceAccountKey"
+      - "iam.googleapis.com:google.iam.admin.v1.EnableServiceAccountKey"
+    where: [{field: succeeded, is: true}]
+    fix: "Check that the key was asked for and delete it if not. Prefer workload identity to keys."
+    controls: {cis-gcp-4.0.0: ["1.4"], soc2: [CC6.2], iso-27001-2022: [A.5.17], nist-csf-2.0: [PR.AA-01]}
+
+  - id: CLOUD-GCP-004
+    severity: MEDIUM
+    title: "Access policy of a project, folder or organization changed"
+    provider: gcp
+    actions: ["cloudresourcemanager.googleapis.com:*SetIamPolicy"]
+    where: [{field: succeeded, is: true}]
+    fix: "Read the policy change and remove roles that were not asked for, above all owner and editor."
+    controls: {cis-gcp-4.0.0: ["2.4"], soc2: [CC6.3], iso-27001-2022: [A.5.18], nist-csf-2.0: [PR.AA-05]}
+
+  - id: CLOUD-GCP-005
+    severity: MEDIUM
+    title: "Access to a service account or a custom role changed"
+    provider: gcp
+    actions:
+      - "iam.googleapis.com:google.iam.admin.v1.SetIAMPolicy"
+      - "iam.googleapis.com:google.iam.admin.v1.CreateRole"
+      - "iam.googleapis.com:google.iam.admin.v1.UpdateRole"
+      - "iam.googleapis.com:google.iam.admin.v1.DeleteRole"
+      - "iam.googleapis.com:google.iam.admin.v1.UndeleteRole"
+    where: [{field: succeeded, is: true}]
+    fix: "Check who may now act as the service account and what the role grants."
+    controls: {cis-gcp-4.0.0: ["2.6"], soc2: [CC6.3], iso-27001-2022: [A.8.2], nist-csf-2.0: [PR.AA-05]}
+
+  - id: CLOUD-GCP-006
+    severity: MEDIUM
+    title: "Firewall rule or firewall policy rule added, changed or deleted"
+    provider: gcp
+    actions:
+      - "compute.googleapis.com:*.compute.firewalls.insert"
+      - "compute.googleapis.com:*.compute.firewalls.patch"
+      - "compute.googleapis.com:*.compute.firewalls.update"
+      - "compute.googleapis.com:*.compute.firewalls.delete"
+      - "compute.googleapis.com:*.compute.*irewallPolicies.addRule"
+      - "compute.googleapis.com:*.compute.*irewallPolicies.patchRule"
+      - "compute.googleapis.com:*.compute.*irewallPolicies.removeRule"
+    where: [{field: succeeded, is: true}]
+    fix: "Check the sources and ports of the rule; it may admit every address. The next scan judges it."
+    controls: {cis-gcp-4.0.0: ["2.7"], pci-dss-4.0: ["1.2.2"], soc2: [CC6.6], iso-27001-2022: [A.8.20]}
+
+  - id: CLOUD-GCP-007
+    severity: LOW
+    title: "Bucket permissions or settings changed"
+    provider: gcp
+    actions:
+      - "storage.googleapis.com:storage.setIamPermissions"
+      - "storage.googleapis.com:storage.buckets.update"
+    where: [{field: succeeded, is: true}]
+    fix: "Check that the bucket is not open to allUsers or allAuthenticatedUsers. The next scan judges it."
+    controls: {cis-gcp-4.0.0: ["2.10"], soc2: [CC6.1], iso-27001-2022: [A.8.3]}
+
+  - id: CLOUD-GCP-008
+    severity: MEDIUM
+    title: "Access to a disk, snapshot or image changed"
+    provider: gcp
+    actions:
+      - "compute.googleapis.com:*.compute.disks.setIamPolicy"
+      - "compute.googleapis.com:*.compute.snapshots.setIamPolicy"
+      - "compute.googleapis.com:*.compute.images.setIamPolicy"
+      - "compute.googleapis.com:*.compute.machineImages.setIamPolicy"
+    where: [{field: succeeded, is: true}]
+    fix: "Check who may now copy it. A copy taken by another project can not be taken back."
+    controls: {soc2: [CC6.1], iso-27001-2022: [A.5.14]}
+
+  - id: CLOUD-GCP-009
+    severity: HIGH
+    title: "KMS key version scheduled for destruction"
+    provider: gcp
+    actions: ["cloudkms.googleapis.com:*DestroyCryptoKeyVersion"]
+    where: [{field: succeeded, is: true}]
+    fix: "Restore the key version before it is destroyed if this was not meant."
+    controls: {soc2: [A1.2], iso-27001-2022: [A.8.24]}
+
+  - id: CLOUD-GCP-010
+    severity: MEDIUM
+    title: "Many failed calls by one actor in a short time"
+    provider: gcp
+    actions: ["*"]
+    where: [{field: succeeded, is: false}]
+    count: 20
+    within_minutes: 5
+    fix: "Check what the actor tried. It may be probing with a stolen credential or a broken job."
+    controls: {soc2: [CC7.2], iso-27001-2022: [A.8.16], nist-csf-2.0: [DE.CM-03]}
+
+  - id: CLOUD-GCP-011
+    severity: MEDIUM
+    title: "KMS key version changed"
+    provider: gcp
+    actions:
+      - "cloudkms.googleapis.com:*UpdateCryptoKeyVersion"
+      - "cloudkms.googleapis.com:*UpdateCryptoKeyPrimaryVersion"
+    where: [{field: succeeded, is: true}]
+    fix: "Check that no version was disabled that data still needs."
+    controls: {soc2: [A1.2], iso-27001-2022: [A.8.24]}
+
+  - id: CLOUD-GCP-012
+    severity: MEDIUM
+    title: "Workload identity provider created or changed"
+    provider: gcp
+    actions:
+      - "iam.googleapis.com:google.iam.v1.WorkloadIdentityPools.CreateWorkloadIdentityPoolProvider"
+      - "iam.googleapis.com:google.iam.v1.WorkloadIdentityPools.UpdateWorkloadIdentityPoolProvider"
+    where: [{field: succeeded, is: true}]
+    fix: "Check the issuer and the attribute condition: whoever holds a token they accept can sign in from outside."
+    controls: {soc2: [CC6.2], iso-27001-2022: [A.5.16], nist-csf-2.0: [PR.AA-01]}
+
+  - id: CLOUD-GCP-013
+    severity: LOW
+    title: "Access policy of a service, secret, key or dataset changed"
+    provider: gcp
+    actions:
+      - "run.googleapis.com:*SetIamPolicy"
+      - "cloudfunctions.googleapis.com:*SetIamPolicy"
+      - "secretmanager.googleapis.com:*SetIamPolicy"
+      - "cloudkms.googleapis.com:*SetIamPolicy"
+      - "bigquery.googleapis.com:*SetIamPolicy"
+      - "pubsub.googleapis.com:*SetIamPolicy"
+      - "artifactregistry.googleapis.com:*SetIamPolicy"
+    where: [{field: succeeded, is: true}]
+    fix: "Check that it is not open to allUsers or allAuthenticatedUsers. The next scan judges it."
+    controls: {soc2: [CC6.1], iso-27001-2022: [A.8.3]}
+
+  - id: CLOUD-GCP-014
+    severity: MEDIUM
+    title: "A service of the project turned off"
+    provider: gcp
+    actions:
+      - "serviceusage.googleapis.com:google.api.serviceusage.v1.ServiceUsage.DisableService"
+    where: [{field: succeeded, is: true}]
+    fix: "Check which service it was; turning off logging, monitoring or scanning hides what follows."
+    controls: {soc2: [CC7.1], iso-27001-2022: [A.8.16]}
+
+  # Azure: "<resource provider>:<the rest of the operation name>", in lower case.
+  - id: CLOUD-AZ-001
+    severity: HIGH
+    title: "Log export, log workspace, flow log or activity log alert deleted"
+    provider: azure
+    actions:
+      - "microsoft.insights:diagnosticsettings/delete"
+      - "microsoft.insights:activitylogalerts/delete"
+      - "microsoft.insights:logprofiles/delete"
+      - "microsoft.operationalinsights:workspaces/delete"
+      - "microsoft.network:networkwatchers/flowlogs/delete"
+    where: [{field: succeeded, is: true}]
+    fix: "Recreate the setting and find out why the actor removed it."
+    controls: {cis-azure-3.0.0: ["6.1.1"], pci-dss-4.0: ["10.2.1"], soc2: [CC7.2], iso-27001-2022: [A.8.15], nist-csf-2.0: [DE.CM-09]}
+
+  - id: CLOUD-AZ-002
+    severity: MEDIUM
+    title: "Role assignment or custom role changed"
+    provider: azure
+    actions:
+      - "microsoft.authorization:roleassignments/write"
+      - "microsoft.authorization:roledefinitions/write"
+      - "microsoft.authorization:roleassignments/delete"
+      - "microsoft.authorization:roledefinitions/delete"
+      - "microsoft.authorization:roleassignmentschedulerequests/write"
+      - "microsoft.authorization:roleeligibilityschedulerequests/write"
+    where: [{field: succeeded, is: true}]
+    fix: "Check the role and its scope, and remove what was not asked for. It may give full control."
+    controls: {soc2: [CC6.3], iso-27001-2022: [A.5.18], nist-csf-2.0: [PR.AA-05]}
+
+  - id: CLOUD-AZ-003
+    severity: MEDIUM
+    title: "Firewall or network security rule written or deleted"
+    provider: azure
+    actions:
+      - "microsoft.network:networksecuritygroups/write"
+      - "microsoft.network:networksecuritygroups/securityrules/write"
+      - "microsoft.network:networksecuritygroups/delete"
+      - "microsoft.network:networksecuritygroups/securityrules/delete"
+      - "microsoft.network:azurefirewalls/write"
+      - "microsoft.network:firewallpolicies/rulecollectiongroups/write"
+      - "microsoft.sql:servers/firewallrules/write"
+    where: [{field: succeeded, is: true}]
+    fix: "Check the sources and ports of the rules; one may admit every address. The next scan judges it."
+    controls: {cis-azure-3.0.0: ["6.2.3"], pci-dss-4.0: ["1.2.2"], soc2: [CC6.6], iso-27001-2022: [A.8.20]}
+
+  - id: CLOUD-AZ-004
+    severity: MEDIUM
+    title: "Download link asked for a disk or snapshot, or an image gallery shared"
+    provider: azure
+    actions:
+      - "microsoft.compute:disks/begingetaccess/action"
+      - "microsoft.compute:snapshots/begingetaccess/action"
+      - "microsoft.compute:galleries/share/action"
+    where: [{field: succeeded, is: true}]
+    fix: "Anyone with the link can copy the disk. Revoke the access if the copy was not asked for."
+    controls: {soc2: [CC6.7], iso-27001-2022: [A.5.14]}
+
+  - id: CLOUD-AZ-005
+    severity: LOW
+    title: "Storage account keys or access signatures listed or renewed"
+    provider: azure
+    actions:
+      - "microsoft.storage:storageaccounts/listkeys/action"
+      - "microsoft.storage:storageaccounts/regeneratekey/action"
+      - "microsoft.storage:storageaccounts/listaccountsas/action"
+      - "microsoft.storage:storageaccounts/listservicesas/action"
+    where: [{field: succeeded, is: true}]
+    fix: "A key gives all data of the account. Prefer Entra sign-in, and rotate the keys if the actor should not have them."
+    controls: {soc2: [CC6.1], iso-27001-2022: [A.5.17]}
+
+  - id: CLOUD-AZ-006
+    severity: MEDIUM
+    title: "Defender plan, security contact, alert suppression or security solution changed"
+    provider: azure
+    actions:
+      - "microsoft.security:pricings/write"
+      - "microsoft.security:securitysolutions/delete"
+      - "microsoft.security:pricings/delete"
+      - "microsoft.security:securitycontacts/delete"
+      - "microsoft.security:alertssuppressionrules/write"
+    where: [{field: succeeded, is: true}]
+    fix: "Check that the protection was not switched to the free tier or removed."
+    controls: {cis-azure-3.0.0: ["6.2.6"], soc2: [CC7.1], iso-27001-2022: [A.8.16]}
+
+  - id: CLOUD-AZ-007
+    severity: HIGH
+    title: "Key vault deleted or purged"
+    provider: azure
+    actions:
+      - "microsoft.keyvault:vaults/delete"
+      - "microsoft.keyvault:locations/deletedvaults/purge/action"
+    where: [{field: succeeded, is: true}]
+    fix: "Recover the vault from soft delete if this was not meant."
+    controls: {cis-azure-3.0.0: ["3.3.5"], soc2: [A1.2], iso-27001-2022: [A.8.24]}
+
+  - id: CLOUD-AZ-008
+    severity: MEDIUM
+    title: "Federated credential written on a managed identity"
+    provider: azure
+    actions: ["microsoft.managedidentity:userassignedidentities/federatedidentitycredentials/write"]
+    where: [{field: succeeded, is: true}]
+    fix: "Check the issuer and subject: whoever holds a token they match can sign in as the identity."
+    controls: {soc2: [CC6.2], iso-27001-2022: [A.5.17], nist-csf-2.0: [PR.AA-01]}
+
+  - id: CLOUD-AZ-009
+    severity: MEDIUM
+    title: "Many failed operations by one actor in a short time"
+    provider: azure
+    actions: ["*"]
+    where: [{field: succeeded, is: false}]
+    count: 20
+    within_minutes: 5
+    fix: "Check what the actor tried. It may be probing with a stolen credential or a broken job."
+    controls: {soc2: [CC7.2], iso-27001-2022: [A.8.16], nist-csf-2.0: [DE.CM-03]}
+
+  - id: CLOUD-AZ-010
+    severity: MEDIUM
+    title: "Diagnostic setting written"
+    provider: azure
+    actions:
+      - "microsoft.insights:diagnosticsettings/write"
+    where: [{field: succeeded, is: true}]
+    fix: "Check that it still sends the security categories to the same place."
+    controls: {cis-azure-3.0.0: ["6.1.2"], soc2: [CC7.2], iso-27001-2022: [A.8.15]}
+
+  - id: CLOUD-AZ-011
+    severity: MEDIUM
+    title: "Key vault or its access policy written"
+    provider: azure
+    actions:
+      - "microsoft.keyvault:vaults/write"
+      - "microsoft.keyvault:vaults/accesspolicies/write"
+    where: [{field: succeeded, is: true}]
+    fix: "Check who may now read secrets and keys, and that purge protection and the network rules are unchanged."
+    controls: {soc2: [CC6.3], iso-27001-2022: [A.5.18]}
+
+  - id: CLOUD-AZ-012
+    severity: LOW
+    title: "Storage account or blob container settings written"
+    provider: azure
+    actions:
+      - "microsoft.storage:storageaccounts/write"
+      - "microsoft.storage:storageaccounts/blobservices/containers/write"
+    where: [{field: succeeded, is: true}]
+    fix: "Check that anonymous access and public network access were not turned on. The next scan judges it."
+    controls: {soc2: [CC6.1], iso-27001-2022: [A.8.3]}
+
+  # Kubernetes: "kubernetes:<verb> <resource>[/<subresource>]".
+  - id: CLOUD-K8S-001
+    severity: HIGH
+    title: "Request without sign-in was served"
+    provider: kubernetes
+    # Named resources only, so that health checks do not count.
+    actions:
+      - "kubernetes:* pods*"
+      - "kubernetes:* secrets*"
+      - "kubernetes:* configmaps*"
+      - "kubernetes:* services*"
+      - "kubernetes:* serviceaccounts*"
+      - "kubernetes:* nodes*"
+      - "kubernetes:* namespaces*"
+      - "kubernetes:* deployments*"
+      - "kubernetes:* daemonsets*"
+      - "kubernetes:* statefulsets*"
+      - "kubernetes:* jobs*"
+      - "kubernetes:* cronjobs*"
+      - "kubernetes:* roles*"
+      - "kubernetes:* rolebindings*"
+      - "kubernetes:* clusterroles*"
+      - "kubernetes:* clusterrolebindings*"
+      - "kubernetes:* persistentvolume*"
+      - "kubernetes:* endpoints*"
+      - "kubernetes:* endpointslices*"
+      - "kubernetes:* ingresses*"
+      - "kubernetes:* replicasets*"
+      - "kubernetes:* networkpolicies*"
+      - "kubernetes:* customresourcedefinitions*"
+      - "kubernetes:* certificatesigningrequests*"
+      - "kubernetes:* validatingwebhookconfigurations*"
+      - "kubernetes:* mutatingwebhookconfigurations*"
+    where: [{field: anonymous, is: true}, {field: succeeded, is: true}]
+    fix: "Find the binding to system:anonymous or system:unauthenticated and remove it. kubeadm clusters serve one config map, cluster-info, this way on purpose."
+    controls: {cis-kubernetes-1.12.0: ["1.2.1"], soc2: [CC6.1], iso-27001-2022: [A.8.5], nist-csf-2.0: [PR.AA-03]}
+
+  - id: CLOUD-K8S-002
+    severity: MEDIUM
+    title: "Exec or attach into a pod was requested"
+    provider: kubernetes
+    actions:
+      - "kubernetes:create pods/exec"
+      - "kubernetes:get pods/exec"
+      - "kubernetes:create pods/attach"
+      - "kubernetes:get pods/attach"
+    fix: "Check that the actor may run commands in this pod; what runs there has the pod's identity and data."
+    controls: {soc2: [CC7.2], iso-27001-2022: [A.8.16], nist-csf-2.0: [DE.CM-03]}
+
+  - id: CLOUD-K8S-003
+    severity: LOW
+    title: "Port forward or proxy to a pod or service was requested"
+    provider: kubernetes
+    actions:
+      - "kubernetes:create pods/portforward"
+      - "kubernetes:get pods/portforward"
+      - "kubernetes:create pods/proxy"
+      - "kubernetes:create services/proxy"
+      - "kubernetes:get pods/proxy"
+      - "kubernetes:get services/proxy"
+    fix: "Check that the actor may reach this pod's ports; a port forward passes by network policies."
+    controls: {soc2: [CC6.6], iso-27001-2022: [A.8.16]}
+
+  - id: CLOUD-K8S-004
+    severity: MEDIUM
+    title: "Secrets listed or watched"
+    provider: kubernetes
+    actions:
+      - "kubernetes:list secrets"
+      - "kubernetes:watch secrets"
+    where: [{field: succeeded, is: true}]
+    fix: "A list returns every value in its scope. Check that the actor needs that; some controllers do."
+    controls: {cis-kubernetes-1.12.0: ["5.1.2"], soc2: [CC6.3], iso-27001-2022: [A.8.3], nist-csf-2.0: [PR.AA-05]}
+
+  - id: CLOUD-K8S-005
+    severity: HIGH
+    title: "Cluster role binding created or changed"
+    provider: kubernetes
+    actions:
+      - "kubernetes:create clusterrolebindings"
+      - "kubernetes:update clusterrolebindings"
+      - "kubernetes:patch clusterrolebindings"
+    where: [{field: succeeded, is: true}]
+    fix: "Check which role it gives and to whom; a binding to cluster-admin gives full control."
+    controls: {cis-kubernetes-1.12.0: ["5.1.1"], soc2: [CC6.3], iso-27001-2022: [A.8.2], nist-csf-2.0: [PR.AA-05]}
+
+  - id: CLOUD-K8S-006
+    severity: MEDIUM
+    title: "Debug container added to a running pod"
+    provider: kubernetes
+    actions: ["kubernetes:patch pods/ephemeralcontainers", "kubernetes:update pods/ephemeralcontainers"]
+    where: [{field: succeeded, is: true}]
+    fix: "Check what the container runs and who added it; it shares the pod's network and may share its processes."
+    controls: {soc2: [CC7.2], iso-27001-2022: [A.8.16], nist-csf-2.0: [DE.CM-03]}
+
+  - id: CLOUD-K8S-007
+    severity: MEDIUM
+    title: "Admission webhook or policy created, changed or deleted"
+    provider: kubernetes
+    actions:
+      - "kubernetes:update validatingwebhookconfigurations"
+      - "kubernetes:patch validatingwebhookconfigurations"
+      - "kubernetes:delete validatingwebhookconfigurations"
+      - "kubernetes:update mutatingwebhookconfigurations"
+      - "kubernetes:patch mutatingwebhookconfigurations"
+      - "kubernetes:delete mutatingwebhookconfigurations"
+      - "kubernetes:create validatingwebhookconfigurations"
+      - "kubernetes:deletecollection validatingwebhookconfigurations"
+      - "kubernetes:create validatingadmissionpolicies"
+      - "kubernetes:update validatingadmissionpolicies"
+      - "kubernetes:patch validatingadmissionpolicies"
+      - "kubernetes:delete validatingadmissionpolicies"
+      - "kubernetes:deletecollection validatingadmissionpolicies"
+      - "kubernetes:create validatingadmissionpolicybindings"
+      - "kubernetes:update validatingadmissionpolicybindings"
+      - "kubernetes:patch validatingadmissionpolicybindings"
+      - "kubernetes:delete validatingadmissionpolicybindings"
+      - "kubernetes:deletecollection validatingadmissionpolicybindings"
+      - "kubernetes:create mutatingwebhookconfigurations"
+      - "kubernetes:deletecollection mutatingwebhookconfigurations"
+      - "kubernetes:create mutatingadmissionpolicies"
+      - "kubernetes:update mutatingadmissionpolicies"
+      - "kubernetes:patch mutatingadmissionpolicies"
+      - "kubernetes:delete mutatingadmissionpolicies"
+      - "kubernetes:deletecollection mutatingadmissionpolicies"
+      - "kubernetes:create mutatingadmissionpolicybindings"
+      - "kubernetes:update mutatingadmissionpolicybindings"
+      - "kubernetes:patch mutatingadmissionpolicybindings"
+      - "kubernetes:delete mutatingadmissionpolicybindings"
+      - "kubernetes:deletecollection mutatingadmissionpolicybindings"
+    where: [{field: succeeded, is: true}]
+    fix: "Check that the webhook still guards what it did. Some controllers rewrite their own."
+    controls: {cis-kubernetes-1.12.0: ["5.1.12"], soc2: [CC8.1], iso-27001-2022: [A.8.32]}
+
+  - id: CLOUD-K8S-008
+    severity: MEDIUM
+    title: "Many failed requests by one actor in a short time"
+    provider: kubernetes
+    actions: ["kubernetes:*"]
+    where: [{field: succeeded, is: false}]
+    count: 30
+    within_minutes: 5
+    fix: "Check what the actor tried. It may be probing with a stolen token or a controller without the rights it wants."
+    controls: {soc2: [CC7.2], iso-27001-2022: [A.8.16], nist-csf-2.0: [DE.CM-03]}
+
+  - id: CLOUD-K8S-009
+    severity: MEDIUM
+    title: "Role, cluster role or role binding written"
+    provider: kubernetes
+    actions:
+      - "kubernetes:create roles"
+      - "kubernetes:update roles"
+      - "kubernetes:patch roles"
+      - "kubernetes:create clusterroles"
+      - "kubernetes:update clusterroles"
+      - "kubernetes:patch clusterroles"
+      - "kubernetes:create rolebindings"
+      - "kubernetes:update rolebindings"
+      - "kubernetes:patch rolebindings"
+    where: [{field: succeeded, is: true}]
+    fix: "Check what it grants and to whom. Controllers that manage rights do this often."
+    controls: {cis-kubernetes-1.12.0: ["5.1.8"], soc2: [CC6.3], iso-27001-2022: [A.8.2], nist-csf-2.0: [PR.AA-05]}
+
+  - id: CLOUD-K8S-010
+    severity: MEDIUM
+    title: "Kubelet reached through the node proxy"
+    provider: kubernetes
+    actions:
+      - "kubernetes:create nodes/proxy"
+      - "kubernetes:get nodes/proxy"
+    where: [{field: succeeded, is: true}]
+    fix: "The kubelet can run programs in every pod of its node. Check that the actor may do that; some monitoring reads through this way."
+    controls: {cis-kubernetes-1.12.0: ["5.1.10"], soc2: [CC6.3], iso-27001-2022: [A.8.2]}
+
+  - id: CLOUD-K8S-011
+    severity: MEDIUM
+    title: "Certificate signing request approved or denied"
+    provider: kubernetes
+    actions:
+      - "kubernetes:update certificatesigningrequests/approval"
+      - "kubernetes:patch certificatesigningrequests/approval"
+    where: [{field: succeeded, is: true}]
+    fix: "Check whose name and groups an approved certificate carries; it signs in as them."
+    controls: {cis-kubernetes-1.12.0: ["5.1.11"], soc2: [CC6.2], iso-27001-2022: [A.5.17]}

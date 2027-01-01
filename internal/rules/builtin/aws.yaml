@@ -1,0 +1,617 @@
+# Posture rules for an AWS account. Each judges one resource by itself.
+posture_rules:
+  - id: AWS-IAM-001
+    severity: HIGH
+    category: identity
+    title: "Root user has no MFA"
+    resource: IDENTITY
+    provider: aws
+    applies: [{property: identity_kind, is: root}]
+    where: [{property: mfa, is: false}]
+    fix: "Add an MFA device to the root user, a hardware key where possible."
+    controls: {cis-aws-5.0.0: ["1.4"], pci-dss-4.0: ["8.4.1", "8.4.2"], soc2: ["CC6.1"], iso-27001-2022: ["A.5.17", "A.8.5"], nist-csf-2.0: ["PR.AA-03"]}
+
+  - id: AWS-IAM-002
+    severity: HIGH
+    category: identity
+    title: "Root user has an access key"
+    resource: IDENTITY
+    provider: aws
+    applies: [{property: identity_kind, is: root}]
+    where: [{property: aws_access_keys, at_least: 1}]
+    fix: "Delete the access keys of the root user and give the work to a role."
+    controls: {cis-aws-5.0.0: ["1.3"], pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AWS-IAM-003
+    severity: HIGH
+    category: identity
+    title: "User can sign in to the console without MFA"
+    resource: IDENTITY
+    provider: aws
+    applies: [{property: identity_kind, is: user}, {property: console_access, is: true}]
+    where: [{property: mfa, is: false}]
+    fix: "Require an MFA device for the user, or remove the console password."
+    controls: {cis-aws-5.0.0: ["1.9"], pci-dss-4.0: ["8.4.2"], soc2: ["CC6.1"], iso-27001-2022: ["A.5.17", "A.8.5"], nist-csf-2.0: ["PR.AA-03"]}
+
+  - id: AWS-IAM-004
+    severity: MEDIUM
+    category: identity
+    title: "Active access key is older than 90 days"
+    resource: ACCESS_KEY
+    provider: aws
+    applies: [{property: active, is: true}]
+    where: [{property: created_at, older_than_days: 90}]
+    fix: "Make a new key, move its users to it and delete the old one, or use a role instead."
+    controls: {cis-aws-5.0.0: ["1.13"], pci-dss-4.0: ["8.3.9", "8.6.3"], soc2: ["CC6.1"], iso-27001-2022: ["A.5.17"], nist-csf-2.0: ["PR.AA-01"]}
+
+  - id: AWS-IAM-005
+    severity: MEDIUM
+    category: identity
+    title: "Active access key has not been used for 45 days"
+    resource: ACCESS_KEY
+    provider: aws
+    applies: [{property: active, is: true}]
+    where: [{property: unused_days, at_least: 45}]
+    fix: "Deactivate the key, and delete it when nothing has asked for it."
+    controls: {cis-aws-5.0.0: ["1.11"], soc2: ["CC6.1", "CC6.2"], iso-27001-2022: ["A.5.18"], nist-csf-2.0: ["PR.AA-01"]}
+
+  - id: AWS-IAM-006
+    severity: MEDIUM
+    category: identity
+    title: "Console password has not been used for 45 days"
+    resource: IDENTITY
+    provider: aws
+    applies: [{property: identity_kind, is: user}, {property: console_access, is: true}]
+    where: [{property: aws_password_unused_days, at_least: 45}]
+    fix: "Remove the console password of the user."
+    controls: {cis-aws-5.0.0: ["1.11"], soc2: ["CC6.1", "CC6.2"], iso-27001-2022: ["A.5.18"], nist-csf-2.0: ["PR.AA-01"]}
+
+  - id: AWS-IAM-007
+    severity: MEDIUM
+    category: identity
+    title: "User or role has full control of the account"
+    resource: IDENTITY
+    provider: aws
+    applies: [{property: identity_kind, in: [user, role]}]
+    where: [{property: admin, is: true}]
+    fix: "Give only the actions the work needs, and keep full control for few, short sessions with MFA."
+
+  - id: AWS-IAM-008
+    severity: HIGH
+    category: identity
+    title: "User or role can give itself more rights"
+    resource: IDENTITY
+    provider: aws
+    # A known administrator has escalates false, so it is reported once.
+    applies: [{property: identity_kind, in: [user, role]}]
+    where: [{property: escalates, is: true}]
+    fix: "Remove the right to change policies, keys or roles, or limit it with a permissions boundary."
+    controls: {pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AWS-IAM-009
+    severity: CRITICAL
+    category: identity
+    title: "Role can be assumed by anyone"
+    resource: IDENTITY
+    provider: aws
+    applies: [{property: identity_kind, is: role}]
+    where: [{property: assumable_by_anyone, is: true}]
+    fix: "Name the accounts, users or token subjects in the trust policy."
+    controls: {pci-dss-4.0: ["7.2.1"], soc2: ["CC6.1", "CC6.3"], iso-27001-2022: ["A.5.15"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AWS-IAM-010
+    severity: MEDIUM
+    category: identity
+    title: "Every service account of a cluster can take on the role"
+    resource: IDENTITY
+    provider: aws
+    applies: [{property: identity_kind, is: role}]
+    where: [{property: aws_any_service_account, is: true}]
+    fix: "Add a condition on the sub claim that names the namespace and service account."
+    controls: {pci-dss-4.0: ["7.2.1"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AWS-IAM-011
+    severity: MEDIUM
+    category: identity
+    title: "Password policy allows passwords shorter than 14 characters"
+    resource: ACCOUNT
+    provider: aws
+    where: [{property: aws_password_min_length, below: 14}]
+    fix: "Set the minimum password length of the account to 14 or more."
+    controls: {cis-aws-5.0.0: ["1.7"], soc2: ["CC6.1"], iso-27001-2022: ["A.5.17"], nist-csf-2.0: ["PR.AA-01"]}
+
+  - id: AWS-IAM-012
+    severity: LOW
+    category: identity
+    title: "Password policy allows old passwords to be used again"
+    resource: ACCOUNT
+    provider: aws
+    where: [{property: aws_password_reuse, below: 24}]
+    fix: "Set password reuse prevention to 24."
+    controls: {cis-aws-5.0.0: ["1.8"], soc2: ["CC6.1"], iso-27001-2022: ["A.5.17"], nist-csf-2.0: ["PR.AA-01"]}
+
+  - id: AWS-IAM-013
+    severity: MEDIUM
+    category: identity
+    title: "A policy that allows every action on every resource is attached"
+    resource: IDENTITY
+    provider: aws
+    applies: [{property: identity_kind, in: [user, group, role]}]
+    where: [{property: aws_full_access_policy, is: true}]
+    fix: "Attach a policy that names the actions and resources the work needs."
+    controls: {cis-aws-5.0.0: ["1.15"], pci-dss-4.0: ["7.2.1"], soc2: ["CC6.3"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AWS-S3-001
+    severity: CRITICAL
+    category: storage
+    title: "Bucket is open to anyone"
+    resource: BUCKET
+    provider: aws
+    where: [{property: public, is: true}]
+    fix: "Turn on Block Public Access for the bucket and remove the public grant."
+    controls: {cis-aws-5.0.0: ["2.1.4"], pci-dss-4.0: ["1.4.4"], soc2: ["CC6.1", "CC6.6"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05", "PR.DS-01"]}
+
+  - id: AWS-S3-002
+    severity: MEDIUM
+    category: storage
+    title: "Bucket does not block public access"
+    resource: BUCKET
+    provider: aws
+    where: [{property: public_access_block, is: false}]
+    fix: "Turn on all four Block Public Access settings, for the account or the bucket."
+    controls: {cis-aws-5.0.0: ["2.1.4"], soc2: ["CC6.1"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AWS-S3-003
+    severity: MEDIUM
+    category: storage
+    title: "Account does not block public access to buckets"
+    resource: ACCOUNT
+    provider: aws
+    where: [{property: public_access_block, is: false}]
+    fix: "Turn on all four Block Public Access settings for the account."
+    controls: {cis-aws-5.0.0: ["2.1.4"], soc2: ["CC6.1"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AWS-S3-004
+    severity: LOW
+    category: encryption
+    title: "Bucket accepts requests without TLS"
+    resource: BUCKET
+    provider: aws
+    where: [{property: tls_required, is: false}]
+    fix: "Add a bucket policy that denies requests where aws:SecureTransport is false."
+    controls: {cis-aws-5.0.0: ["2.1.1"], pci-dss-4.0: ["4.2.1"], soc2: ["CC6.7"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-02"]}
+
+  - id: AWS-S3-005
+    severity: LOW
+    category: storage
+    title: "Bucket keeps no earlier versions"
+    resource: BUCKET
+    provider: aws
+    where: [{property: versioned, is: false}]
+    fix: "Turn on versioning, so that a deleted or changed object can be brought back."
+    controls: {soc2: ["A1.2"], iso-27001-2022: ["A.8.13"], nist-csf-2.0: ["PR.DS-11"]}
+
+  - id: AWS-S3-006
+    severity: HIGH
+    category: encryption
+    title: "Bucket has no default encryption"
+    resource: BUCKET
+    provider: aws
+    where: [{property: encrypted, is: false}]
+    fix: "Set default encryption on the bucket."
+    controls: {pci-dss-4.0: ["3.5.1"], soc2: ["CC6.1"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-01"]}
+
+  - id: AWS-EC2-001
+    severity: HIGH
+    category: network
+    title: "Security group lets every IPv4 address reach SSH or RDP"
+    resource: FIREWALL
+    provider: aws
+    applies: [{property: native_type, is: "AWS::EC2::SecurityGroup"}]
+    where: [{property: aws_ingress_ipv4, reaches: [22, 3389], protocol: tcp}]
+    fix: "Allow SSH and RDP from known addresses only, or use Session Manager."
+    controls: {cis-aws-5.0.0: ["5.3"], pci-dss-4.0: ["1.3.1", "1.4.2"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AWS-EC2-011
+    severity: HIGH
+    category: network
+    title: "Security group lets every IPv6 address reach SSH or RDP"
+    resource: FIREWALL
+    provider: aws
+    applies: [{property: native_type, is: "AWS::EC2::SecurityGroup"}]
+    where: [{property: aws_ingress_ipv6, reaches: [22, 3389], protocol: tcp}]
+    fix: "Allow SSH and RDP from known addresses only, or use Session Manager."
+    controls: {cis-aws-5.0.0: ["5.4"], pci-dss-4.0: ["1.3.1", "1.4.2"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AWS-EC2-002
+    severity: HIGH
+    category: network
+    title: "Security group lets anyone reach a database port"
+    resource: FIREWALL
+    provider: aws
+    applies: [{property: native_type, is: "AWS::EC2::SecurityGroup"}]
+    where: [{property: aws_ingress_ports, reaches: [1433, 1521, 3306, 5432, 6379, 9200, 11211, 27017], protocol: tcp}]
+    fix: "Allow the database port only from the security groups of the programs that use it."
+    controls: {pci-dss-4.0: ["1.3.1", "1.4.2"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AWS-EC2-003
+    severity: MEDIUM
+    category: network
+    title: "Default security group has rules"
+    resource: FIREWALL
+    provider: aws
+    applies: [{property: native_type, is: "AWS::EC2::SecurityGroup"}, {property: aws_default, is: true}]
+    where: [{property: aws_has_rules, is: true}]
+    fix: "Remove every rule of the default group and give resources groups of their own."
+    controls: {cis-aws-5.0.0: ["5.5"]}
+
+  - id: AWS-EC2-004
+    severity: LOW
+    category: network
+    title: "Network ACL lets every IPv4 address reach SSH or RDP"
+    resource: FIREWALL
+    provider: aws
+    applies: [{property: native_type, is: "AWS::EC2::NetworkAcl"}]
+    where: [{property: aws_ingress_ipv4, reaches: [22, 3389], protocol: tcp}]
+    fix: "Deny SSH and RDP from 0.0.0.0/0 in the network ACL before the rule that allows."
+    controls: {cis-aws-5.0.0: ["5.2"]}
+
+  - id: AWS-EC2-005
+    severity: MEDIUM
+    category: compute
+    title: "Instance accepts metadata requests without a session"
+    resource: MACHINE
+    provider: aws
+    where: [{property: aws_imdsv2_required, is: false}]
+    fix: "Require IMDSv2 and set the hop limit to 1."
+    controls: {cis-aws-5.0.0: ["5.7"], soc2: ["CC6.1"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: AWS-EC2-006
+    severity: MEDIUM
+    category: encryption
+    title: "Volume is not encrypted"
+    resource: DISK
+    provider: aws
+    where: [{property: encrypted, is: false}]
+    fix: "Replace the volume with an encrypted copy."
+    controls: {pci-dss-4.0: ["3.5.1"], soc2: ["CC6.1"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-01"]}
+
+  - id: AWS-EC2-007
+    severity: LOW
+    category: encryption
+    title: "New volumes are not encrypted by default"
+    resource: ACCOUNT
+    provider: aws
+    where: [{property: aws_ebs_default_encryption, is: false}]
+    fix: "Turn on EBS encryption by default in every region."
+    controls: {cis-aws-5.0.0: ["5.1.1"], iso-27001-2022: ["A.8.24"]}
+
+  - id: AWS-EC2-008
+    severity: CRITICAL
+    category: storage
+    title: "Disk snapshot is public"
+    resource: SNAPSHOT
+    provider: aws
+    applies: [{property: native_type, is: "AWS::EC2::Snapshot"}]
+    where: [{property: public, is: true}]
+    fix: "Remove the group all from the create-volume permission of the snapshot."
+    controls: {pci-dss-4.0: ["1.4.4"], soc2: ["CC6.1", "CC6.6"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05", "PR.DS-01"]}
+
+  - id: AWS-EC2-009
+    severity: HIGH
+    category: storage
+    title: "Machine image is public"
+    resource: SNAPSHOT
+    provider: aws
+    applies: [{property: native_type, is: "AWS::EC2::Image"}]
+    where: [{property: public, is: true}]
+    fix: "Make the image private, unless it is meant to be published."
+    controls: {soc2: ["CC6.1"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AWS-EC2-010
+    severity: LOW
+    category: logging
+    title: "VPC has no flow logs"
+    resource: NETWORK
+    provider: aws
+    applies: [{property: native_type, is: "AWS::EC2::VPC"}]
+    where: [{property: flow_logs, is: false}]
+    fix: "Turn on flow logs for the VPC."
+    controls: {cis-aws-5.0.0: ["3.7"], pci-dss-4.0: ["10.2.1"], soc2: ["CC7.2"], iso-27001-2022: ["A.8.15", "A.8.16"], nist-csf-2.0: ["DE.CM-01", "PR.PS-04"]}
+
+  - id: AWS-ELB-001
+    severity: MEDIUM
+    category: encryption
+    title: "Internet-facing load balancer serves plain HTTP"
+    resource: LOAD_BALANCER
+    provider: aws
+    applies: [{property: aws_internet_facing, is: true}, {property: aws_web_listener, is: true}]
+    where: [{property: tls_required, is: false}]
+    fix: "Redirect the HTTP listener to HTTPS."
+    controls: {pci-dss-4.0: ["4.2.1"], soc2: ["CC6.7"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-02"]}
+
+  - id: AWS-ELB-002
+    severity: MEDIUM
+    category: encryption
+    title: "Load balancer accepts TLS older than 1.2"
+    resource: LOAD_BALANCER
+    provider: aws
+    applies: [{property: aws_tls_listener, is: true}]
+    where: [{property: min_tls, below: 1.2}]
+    fix: "Choose a security policy that starts at TLS 1.2."
+    controls: {pci-dss-4.0: ["4.2.1"], soc2: ["CC6.7"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-02"]}
+
+  - id: AWS-RDS-001
+    severity: CRITICAL
+    category: database
+    title: "Database can be reached from the internet"
+    resource: DATABASE
+    provider: aws
+    applies: [{property: native_type, is: "AWS::RDS::DBInstance"}]
+    where: [{property: internet_exposed, is: true}]
+    fix: "Turn off public accessibility and allow the port only from the programs that use it."
+    controls: {cis-aws-5.0.0: ["2.2.3"], pci-dss-4.0: ["1.4.4", "1.3.1"], soc2: ["CC6.1", "CC6.6"], iso-27001-2022: ["A.8.3", "A.8.20"], nist-csf-2.0: ["PR.AA-05", "PR.IR-01"]}
+
+  - id: AWS-RDS-002
+    severity: MEDIUM
+    category: database
+    title: "Database has a public address"
+    resource: DATABASE
+    provider: aws
+    applies: [{property: native_type, is: "AWS::RDS::DBInstance"}]
+    where: [{property: public_endpoint, is: true}]
+    fix: "Turn off public accessibility."
+    controls: {cis-aws-5.0.0: ["2.2.3"]}
+
+  - id: AWS-RDS-003
+    severity: MEDIUM
+    category: encryption
+    title: "Database is not encrypted"
+    resource: DATABASE
+    provider: aws
+    applies: [{property: native_type, in: ["AWS::RDS::DBInstance", "AWS::RDS::DBCluster"]}]
+    where: [{property: encrypted, is: false}]
+    fix: "Restore an encrypted copy of a snapshot and move to it."
+    controls: {cis-aws-5.0.0: ["2.2.1"], pci-dss-4.0: ["3.5.1"], soc2: ["CC6.1"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-01"]}
+
+  - id: AWS-RDS-004
+    severity: LOW
+    category: database
+    title: "Database has no backups"
+    resource: DATABASE
+    provider: aws
+    # A member of a cluster is backed up with its cluster.
+    applies: [{any: [{property: aws_db_cluster_member, is: false}, {property: native_type, in: ["AWS::RDS::DBCluster", "AWS::DynamoDB::Table"]}]}]
+    where: [{property: backup, is: false}]
+    fix: "Turn on automated backups, or point-in-time recovery for a table."
+    controls: {soc2: ["A1.2"], iso-27001-2022: ["A.8.13"], nist-csf-2.0: ["PR.DS-11"]}
+
+  - id: AWS-RDS-005
+    severity: CRITICAL
+    category: database
+    title: "Database snapshot is public"
+    resource: SNAPSHOT
+    provider: aws
+    applies: [{property: native_type, in: ["AWS::RDS::DBSnapshot", "AWS::RDS::DBClusterSnapshot"]}]
+    where: [{property: public, is: true}]
+    fix: "Remove all from the restore attribute of the snapshot."
+    controls: {pci-dss-4.0: ["1.4.4"], soc2: ["CC6.1", "CC6.6"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05", "PR.DS-01"]}
+
+  - id: AWS-LAM-001
+    severity: CRITICAL
+    category: compute
+    title: "Function can be invoked by anyone"
+    resource: FUNCTION
+    provider: aws
+    where: [{property: public, is: true}]
+    fix: "Require AWS_IAM on the function URL and name who may invoke in the resource policy."
+    controls: {soc2: ["CC6.1", "CC6.6"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AWS-LAM-002
+    severity: MEDIUM
+    category: compute
+    title: "Function uses a runtime that gets no more security updates"
+    resource: FUNCTION
+    provider: aws
+    applies: [{property: aws_image_function, is: false}]
+    where:
+      - property: aws_runtime
+        in: [python2.7, python3.6, python3.7, python3.8, nodejs, nodejs4.3, nodejs6.10, nodejs8.10, nodejs10.x, nodejs12.x, nodejs14.x, nodejs16.x, nodejs18.x, ruby2.5, ruby2.7, java8, go1.x, dotnetcore2.1, dotnetcore3.1, dotnet6, provided]
+    fix: "Move the function to a runtime that is still supported."
+    controls: {iso-27001-2022: ["A.8.8"], nist-csf-2.0: ["PR.PS-02"]}
+
+  - id: AWS-ECS-001
+    severity: HIGH
+    category: container
+    title: "Task runs a privileged container"
+    resource: WORKLOAD
+    provider: aws
+    where: [{property: privileged, is: true}]
+    fix: "Remove the privileged flag and the SYS_ADMIN capability from the task definition."
+    controls: {soc2: ["CC6.1", "CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: AWS-EKS-001
+    severity: HIGH
+    category: kubernetes
+    title: "Cluster API is open to the internet"
+    resource: CLUSTER
+    provider: aws
+    where: [{property: internet_exposed, is: true}]
+    fix: "Make the API endpoint private, or limit the public one to known addresses."
+    controls: {pci-dss-4.0: ["1.4.2"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AWS-EKS-002
+    severity: MEDIUM
+    category: logging
+    title: "Cluster does not write an audit log"
+    resource: CLUSTER
+    provider: aws
+    where: [{property: logging, is: false}]
+    fix: "Turn on the audit log type of the control plane."
+    controls: {pci-dss-4.0: ["10.2.1"], soc2: ["CC7.2"], iso-27001-2022: ["A.8.15"], nist-csf-2.0: ["PR.PS-04"]}
+
+  - id: AWS-ECR-001
+    severity: CRITICAL
+    category: supply-chain
+    title: "Image repository is open to anyone"
+    resource: REGISTRY
+    provider: aws
+    where: [{property: public, is: true}]
+    fix: "Name the accounts that may pull and push in the repository policy."
+    controls: {soc2: ["CC6.1"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AWS-ECR-002
+    severity: LOW
+    category: supply-chain
+    title: "Images are not scanned when they are pushed"
+    resource: REGISTRY
+    provider: aws
+    where: [{property: aws_scan_on_push, is: false}]
+    fix: "Add a rule to the scanning configuration of the registry, or turn on scan on push for the repository."
+    controls: {soc2: ["CC7.1"], iso-27001-2022: ["A.8.8"], nist-csf-2.0: ["ID.RA-01"]}
+
+  - id: AWS-SEC-001
+    severity: CRITICAL
+    category: secrets
+    title: "Secret can be read by anyone"
+    resource: SECRET_STORE
+    provider: aws
+    where: [{property: public, is: true}]
+    fix: "Remove the public statement from the resource policy and replace the secret."
+    controls: {pci-dss-4.0: ["7.2.1"], soc2: ["CC6.1"], iso-27001-2022: ["A.5.15", "A.5.17"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AWS-SEC-002
+    severity: LOW
+    category: secrets
+    title: "Secret is not rotated"
+    resource: SECRET_STORE
+    provider: aws
+    where: [{property: rotation, is: false}]
+    fix: "Turn on automatic rotation."
+    controls: {pci-dss-4.0: ["8.6.3"], soc2: ["CC6.1"], iso-27001-2022: ["A.5.17"], nist-csf-2.0: ["PR.AA-01"]}
+
+  - id: AWS-KMS-001
+    severity: LOW
+    category: encryption
+    title: "Key is not rotated"
+    resource: KEY
+    provider: aws
+    applies: [{property: active, is: true}, {property: aws_rotatable, is: true}]
+    where: [{property: rotation, is: false}]
+    fix: "Turn on automatic rotation of the key."
+    controls: {cis-aws-5.0.0: ["3.6"], pci-dss-4.0: ["3.7.4"], soc2: ["CC6.1"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-01"]}
+
+  - id: AWS-KMS-002
+    severity: CRITICAL
+    category: encryption
+    title: "Key can be used by anyone"
+    resource: KEY
+    provider: aws
+    where: [{property: public, is: true}]
+    fix: "Name the principals in the key policy."
+    controls: {pci-dss-4.0: ["7.2.1"], soc2: ["CC6.1"], iso-27001-2022: ["A.8.24", "A.5.15"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AWS-MSG-001
+    severity: CRITICAL
+    category: storage
+    title: "Queue or topic is open to anyone"
+    resource: QUEUE
+    provider: aws
+    where: [{property: public, is: true}]
+    fix: "Name the principals in the access policy, or add a condition on the source."
+    controls: {soc2: ["CC6.1", "CC6.6"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AWS-LOG-001
+    severity: HIGH
+    category: logging
+    title: "No trail records the management events of every region"
+    resource: ACCOUNT
+    provider: aws
+    where: [{property: aws_audit_trail, is: false}]
+    fix: "Create a multi-region trail that records read and write management events, and start it."
+    controls: {cis-aws-5.0.0: ["3.1"], pci-dss-4.0: ["10.2.1"], soc2: ["CC7.2"], iso-27001-2022: ["A.8.15"], nist-csf-2.0: ["PR.PS-04"]}
+
+  - id: AWS-LOG-002
+    severity: MEDIUM
+    category: logging
+    title: "Audit log files can be changed without notice"
+    resource: ACCOUNT
+    provider: aws
+    applies: [{property: aws_audit_trail, is: true}]
+    where: [{property: log_validation, is: false}]
+    fix: "Turn on log file validation for the trail."
+    controls: {cis-aws-5.0.0: ["3.2"], pci-dss-4.0: ["10.3.2"], soc2: ["CC7.2"], iso-27001-2022: ["A.8.15"], nist-csf-2.0: ["PR.PS-04"]}
+
+  - id: AWS-LOG-003
+    severity: LOW
+    category: logging
+    title: "Audit log files are not encrypted with a KMS key"
+    resource: ACCOUNT
+    provider: aws
+    applies: [{property: aws_audit_trail, is: true}]
+    where: [{property: aws_audit_log_kms, is: false}]
+    fix: "Give the trail a KMS key of the account."
+    controls: {cis-aws-5.0.0: ["3.5"], iso-27001-2022: ["A.8.15", "A.8.24"], nist-csf-2.0: ["PR.DS-01"]}
+
+  - id: AWS-LOG-004
+    severity: MEDIUM
+    category: logging
+    title: "AWS Config does not record in every region"
+    resource: ACCOUNT
+    provider: aws
+    where: [{property: aws_config_recording, is: false}]
+    fix: "Turn on a configuration recorder in every region."
+    controls: {cis-aws-5.0.0: ["3.3"], soc2: ["CC7.2"], iso-27001-2022: ["A.8.16"]}
+
+  - id: AWS-LOG-005
+    severity: LOW
+    category: logging
+    title: "Bucket of the audit log has no access logging"
+    resource: BUCKET
+    provider: aws
+    applies: [{property: aws_audit_log_bucket, is: true}]
+    where: [{property: logging, is: false}]
+    fix: "Turn on server access logging for the bucket."
+    controls: {cis-aws-5.0.0: ["3.4"], pci-dss-4.0: ["10.2.1"], soc2: ["CC7.2"], iso-27001-2022: ["A.8.15"], nist-csf-2.0: ["PR.PS-04"]}
+
+  - id: AWS-LOG-006
+    severity: MEDIUM
+    category: logging
+    title: "Threat detection is off in a region"
+    resource: ACCOUNT
+    provider: aws
+    where: [{property: aws_guardduty, is: false}]
+    fix: "Turn on GuardDuty in every region."
+    controls: {soc2: ["CC7.2", "CC7.3"], iso-27001-2022: ["A.8.16"], nist-csf-2.0: ["DE.CM-01"]}
+
+  - id: AWS-AI-001
+    severity: MEDIUM
+    category: ai
+    title: "Notebook reaches the internet directly"
+    resource: AI_SERVICE
+    provider: aws
+    applies: [{property: native_type, is: "AWS::SageMaker::NotebookInstance"}]
+    where: [{property: aws_direct_internet, is: true}]
+    fix: "Turn off direct internet access and route the notebook through the VPC."
+    controls: {iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AWS-AI-002
+    severity: LOW
+    category: ai
+    title: "Calls to models are not logged"
+    resource: AI_SERVICE
+    provider: aws
+    applies: [{property: native_type, is: "AWS::Bedrock::ModelInvocationLogging"}]
+    where: [{property: aws_model_logging, is: false}]
+    fix: "Turn on model invocation logging in the Bedrock settings of the region."
+    controls: {soc2: ["CC7.2"], iso-27001-2022: ["A.8.15"], nist-csf-2.0: ["PR.PS-04"]}
+
+  - id: AWS-AI-003
+    severity: MEDIUM
+    category: ai
+    title: "Agent has no guardrail"
+    resource: AI_SERVICE
+    provider: aws
+    applies: [{property: native_type, is: "AWS::Bedrock::Agent"}]
+    where: [{property: aws_guardrail, is: false}]
+    fix: "Attach a guardrail to the agent."

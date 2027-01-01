@@ -1,0 +1,68 @@
+{
+ "SchemaVersion": 2,
+ "ArtifactName": "a9653781e855",
+ "ArtifactType": "filesystem",
+ "Trivy": {
+  "Version": "0.77.0"
+ },
+ "Metadata": {
+  "OS": {
+   "Family": "debian",
+   "Name": "12.15"
+  }
+ },
+ "Results": [
+  {
+   "Target": "a9653781e855 (debian 12.15)",
+   "Class": "os-pkgs",
+   "Type": "debian",
+   "Packages": [
+    {
+     "Name": "adduser",
+     "Version": "3.134"
+    },
+    {
+     "Name": "apt",
+     "Version": "2.6.2"
+    }
+   ],
+   "Vulnerabilities": [
+    {
+     "VulnerabilityID": "CVE-2011-3374",
+     "PkgName": "apt",
+     "InstalledVersion": "2.6.2",
+     "Severity": "LOW",
+     "Title": "It was found that apt-key in apt, all versions, do not correctly valid ..."
+    },
+    {
+     "VulnerabilityID": "CVE-2026-3184",
+     "PkgName": "bsdutils",
+     "InstalledVersion": "1:2.38.1-5+deb12u4",
+     "Severity": "MEDIUM",
+     "Title": "util-linux: util-linux: Access control bypass due to improper hostname canonicalization"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-91094",
+     "PkgName": "dpkg",
+     "InstalledVersion": "1.21.23",
+     "Severity": "HIGH",
+     "Title": "dpkg: dpkg: Arbitrary file modification or deletion via symlink traversal in quilt packages"
+    },
+    {
+     "VulnerabilityID": "TEMP-0000000-071C74",
+     "PkgName": "liblzma5",
+     "InstalledVersion": "5.4.1-1+deb12u2",
+     "Severity": "UNKNOWN",
+     "Title": "[GHSA-vhhh-g38j-pr8q: LZMA2 encoder data corruption]"
+    },
+    {
+     "VulnerabilityID": "CVE-2023-45853",
+     "PkgName": "zlib1g",
+     "InstalledVersion": "1:1.2.13.dfsg-1+deb12u1",
+     "Severity": "CRITICAL",
+     "Title": "zlib: integer overflow and resultant heap-based buffer overflow in zipOpenNewFileInZip4_6"
+    }
+   ]
+  }
+ ]
+}

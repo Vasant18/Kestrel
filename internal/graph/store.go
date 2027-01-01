@@ -10,6 +10,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -20,14 +23,26 @@ import (
 )
 
 const (
-	schemaVersion   = 2
-	keepScans       = 5  // of each source
-	keepEvaluations = 20 // of each workspace
-	maxAlerts       = 100_000
+	schemaVersion   = 3
+	keepScans       = 5       // of each source
+	keepEvaluations = 20      // of each workspace
+	maxAlerts       = 100_000 // of each workspace
 
 	// DefaultWorkspace is used when none is named.
 	DefaultWorkspace = "default"
+
+	// The times of scans are ordered by the database as text, which needs every
+	// one of them to be written with the same number of digits.
+	scanTime = "2006-01-02T15:04:05.000000000Z07:00"
+	// A scan dated further ahead of the clock than this was taken when the clock
+	// was wrong, and is not the newest of its source while there is another.
+	clockAhead = 5 * time.Minute
+	// How long a write waits for another process to finish writing.
+	writeWait = 2 * time.Minute
 )
+
+// ErrOlder is returned by SaveNewerScan.
+var ErrOlder = errors.New("there is a newer scan of this source already")
 
 const schema = `
 CREATE TABLE scans (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace TEXT NOT NULL, source TEXT NOT NULL, label TEXT NOT NULL, taken_at TEXT NOT NULL, complete INTEGER NOT NULL, warnings TEXT NOT NULL);
@@ -38,8 +53,9 @@ CREATE TABLE evaluations (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace TEXT N
 CREATE INDEX evaluations_by_workspace ON evaluations (workspace, id);
 CREATE TABLE findings (evaluation_id INTEGER NOT NULL REFERENCES evaluations(id) ON DELETE CASCADE, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (evaluation_id, seq));
 CREATE TABLE first_seen (workspace TEXT NOT NULL, finding TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (workspace, finding));
-CREATE TABLE alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace TEXT NOT NULL, data TEXT NOT NULL);
+CREATE TABLE alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace TEXT NOT NULL, data TEXT NOT NULL, source TEXT NOT NULL DEFAULT '');
 CREATE INDEX alerts_by_workspace ON alerts (workspace, id);
+CREATE INDEX alerts_by_source ON alerts (workspace, source, id);
 CREATE TABLE cursors (workspace TEXT NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (workspace, source, name));
 CREATE TABLE users (name TEXT PRIMARY KEY, password TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE sessions (hash TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE, expires_at TEXT NOT NULL);
@@ -54,6 +70,13 @@ const tables = 11
 type Store struct {
 	db        *sql.DB
 	maxAlerts int64
+	mu        sync.Mutex
+	written   map[string]int64 // alerts by workspace since the store was opened
+	// writing lets one write of this process at the database at a time, so that
+	// they wait for each other as long as it takes and not as long as SQLite
+	// waits for a lock.
+	writing chan struct{}
+	dir     string
 	// Held until the database is closed. Closing any descriptor of a file drops
 	// every lock this process has on it, SQLite's included. For the same reason
 	// a process must hold one Store per database.
@@ -89,7 +112,8 @@ func Open(path string) (*Store, error) {
 		f.Close()
 		return nil, fmt.Errorf("store: %w", err)
 	}
-	s := &Store{db: db, maxAlerts: maxAlerts, files: []*os.File{f}}
+	s := &Store{db: db, maxAlerts: maxAlerts, written: map[string]int64{}, files: []*os.File{f},
+		writing: make(chan struct{}, 1), dir: filepath.Dir(abs)}
 	// Switching a new database to WAL can report "busy" at once, without using
 	// the busy timeout, while another process is opening it.
 	deadline := time.Now().Add(5 * time.Second)
@@ -232,6 +256,10 @@ func (s *Store) setUp(ctx context.Context, path string) error {
 	}
 	switch {
 	case version == schemaVersion && ours == tables:
+	case version == 2 && ours == tables:
+		if err := fromTwo(ctx, tx); err != nil {
+			return fmt.Errorf("upgrading the database: %w", err)
+		}
 	case version == 0 && found == 0:
 		if err := createTables(ctx, tx); err != nil {
 			return err
@@ -269,8 +297,31 @@ func createTables(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
-// write runs f in one transaction, which takes the write lock at once.
+// write runs f in one transaction, which takes the write lock at once. It waits
+// its turn behind the other writes of this process, and tries again while
+// another process holds the lock, so f may be run more than once.
 func (s *Store) write(ctx context.Context, f func(tx *sql.Tx) error) error {
+	select {
+	case s.writing <- struct{}{}:
+		defer func() { <-s.writing }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	deadline := time.Now().Add(writeWait)
+	for wait := 10 * time.Millisecond; ; wait = min(2*wait, time.Second) {
+		err := s.transaction(ctx, f)
+		if !busy(err) || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return err
+		}
+	}
+}
+
+func (s *Store) transaction(ctx context.Context, f func(tx *sql.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -281,6 +332,9 @@ func (s *Store) write(ctx context.Context, f func(tx *sql.Tx) error) error {
 	}
 	return tx.Commit()
 }
+
+// Dir is the directory the database is in.
+func (s *Store) Dir() string { return s.dir }
 
 // read runs f in one read-only transaction, so it neither takes the write lock
 // nor sees half of a write.
@@ -293,9 +347,32 @@ func (s *Store) read(ctx context.Context, f func(tx *sql.Tx) error) error {
 	return f(tx)
 }
 
-// SaveScan writes a scan and drops all but the newest ones of its source.
+// SaveScan writes a scan and drops all but the newest ones of its source. The
+// newest is the one taken last, so a scan that arrives late does not take the
+// place of a later one.
 func (s *Store) SaveScan(ctx context.Context, workspace string, scan *model.Scan) error {
+	return s.putScan(ctx, workspace, scan, false)
+}
+
+// SaveNewerScan is SaveScan that refuses, with ErrOlder, a scan taken before one
+// of the same source that is stored.
+func (s *Store) SaveNewerScan(ctx context.Context, workspace string, scan *model.Scan) error {
+	return s.putScan(ctx, workspace, scan, true)
+}
+
+func (s *Store) putScan(ctx context.Context, workspace string, scan *model.Scan, onlyNewer bool) error {
 	err := s.write(ctx, func(tx *sql.Tx) error {
+		if onlyNewer {
+			var later int
+			err := tx.QueryRowContext(ctx, "SELECT count(*) FROM scans WHERE workspace = ? AND source = ? AND taken_at > ? AND taken_at <= ?",
+				workspace, scan.Source.Key(), scan.TakenAt.UTC().Format(scanTime), ahead()).Scan(&later)
+			if err != nil {
+				return err
+			}
+			if later > 0 {
+				return ErrOlder
+			}
+		}
 		if scan.Source.Kind == model.SourceDocker {
 			// The first scan after an upgrade takes the place of what was there.
 			if _, err := tx.ExecContext(ctx, "DELETE FROM scans WHERE workspace = ? AND source = ?", workspace, upgradedSource.Key()); err != nil {
@@ -310,6 +387,9 @@ func (s *Store) SaveScan(ctx context.Context, workspace string, scan *model.Scan
 	return nil
 }
 
+// ahead is the latest time a scan can have been taken at, as it is stored.
+func ahead() string { return time.Now().Add(clockAhead).UTC().Format(scanTime) }
+
 func saveScan(ctx context.Context, tx *sql.Tx, workspace string, scan *model.Scan) error {
 	warnings, err := json.Marshal(scan.Warnings)
 	if err != nil {
@@ -317,7 +397,7 @@ func saveScan(ctx context.Context, tx *sql.Tx, workspace string, scan *model.Sca
 	}
 	key := scan.Source.Key()
 	res, err := tx.ExecContext(ctx, "INSERT INTO scans (workspace, source, label, taken_at, complete, warnings) VALUES (?, ?, ?, ?, ?, ?)",
-		workspace, key, scan.Source.Label, scan.TakenAt.UTC().Format(time.RFC3339Nano), scan.Complete, string(warnings))
+		workspace, key, scan.Source.Label, scan.TakenAt.UTC().Format(scanTime), scan.Complete, string(warnings))
 	if err != nil {
 		return err
 	}
@@ -332,7 +412,8 @@ func saveScan(ctx context.Context, tx *sql.Tx, workspace string, scan *model.Sca
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `DELETE FROM scans WHERE workspace = ? AND source = ? AND id NOT IN
-		(SELECT id FROM scans WHERE workspace = ? AND source = ? ORDER BY id DESC LIMIT ?)`, workspace, key, workspace, key, keepScans)
+		(SELECT id FROM scans WHERE workspace = ? AND source = ? ORDER BY taken_at > ?, taken_at DESC, id DESC LIMIT ?)`,
+		workspace, key, workspace, key, ahead(), keepScans)
 	return err
 }
 
@@ -380,8 +461,10 @@ func (s *Store) LatestScans(ctx context.Context, workspace string) ([]model.Scan
 }
 
 func scanHeads(ctx context.Context, tx *sql.Tx, workspace string, out *[]model.Scan) ([]int64, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, source, label, taken_at, complete, warnings FROM scans
-		WHERE id IN (SELECT max(id) FROM scans WHERE workspace = ? GROUP BY source) ORDER BY source`, workspace)
+	rows, err := tx.QueryContext(ctx, `SELECT id, source, label, taken_at, complete, warnings FROM
+		(SELECT *, row_number() OVER (PARTITION BY source ORDER BY taken_at > ?, taken_at DESC, id DESC) AS place
+			FROM scans WHERE workspace = ?)
+		WHERE place = 1 ORDER BY source`, ahead(), workspace)
 	if err != nil {
 		return nil, err
 	}
@@ -412,22 +495,170 @@ func scanHeads(ctx context.Context, tx *sql.Tx, workspace string, out *[]model.S
 	return ids, rows.Err()
 }
 
-// ForgetSource drops the scans of a source that is gone. It reports whether there
-// were any.
+// ForgetSource drops the scans of a source that is gone, and what a hub noted
+// about its pushes. It reports whether there was anything of it.
 func (s *Store) ForgetSource(ctx context.Context, workspace, key string) (bool, error) {
 	var n int64
 	err := s.write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, "DELETE FROM scans WHERE workspace = ? AND source = ?", workspace, key)
-		if err != nil {
-			return err
+		n = 0
+		for _, q := range []string{
+			"DELETE FROM scans WHERE workspace = ? AND source = ?",
+			"DELETE FROM cursors WHERE workspace = ? AND source = ? AND name LIKE '" + pushMark + "%'",
+		} {
+			res, err := tx.ExecContext(ctx, q, workspace, key)
+			if err != nil {
+				return err
+			}
+			changed, err := res.RowsAffected()
+			if err != nil {
+				return err
+			}
+			n += changed
 		}
-		n, err = res.RowsAffected()
+		if n == 0 {
+			return nil
+		}
+		// What could not be judged may be judged without this source.
+		_, err := tx.ExecContext(ctx, "DELETE FROM cursors WHERE workspace = ? AND source = '' AND name = ?", workspace, judgingMark)
 		return err
 	})
 	if err != nil {
 		return false, fmt.Errorf("store: forgetting the source: %w", err)
 	}
 	return n > 0, nil
+}
+
+// A hub keeps two marks among the cursors, under names no audit log uses: that
+// it has begun to judge a workspace, and that a push of a source did not get
+// through.
+const (
+	judgingMark = "hub.judging"
+	pushMark    = "hub.push."
+)
+
+// PushFailure is the last push of one kind from a source that did not get
+// through.
+type PushFailure struct {
+	Source string    `json:"-"`
+	Kind   string    `json:"-"` // PushScan or PushAlerts
+	At     time.Time `json:"at"`
+	Reason string    `json:"reason"`
+}
+
+// Kinds of push.
+const (
+	PushScan   = "scan"
+	PushAlerts = "alerts"
+)
+
+// SetPushFailure replaces what was noted for the source and kind, so there is
+// never more than one for each.
+func (s *Store) SetPushFailure(ctx context.Context, workspace string, f PushFailure) error {
+	value, err := json.Marshal(f)
+	if err != nil {
+		return err
+	}
+	return s.SetCursor(ctx, workspace, f.Source, pushMark+f.Kind, string(value))
+}
+
+// ClearPushFailure is for a push that got through.
+func (s *Store) ClearPushFailure(ctx context.Context, workspace, source, kind string) error {
+	_, err := s.changed(ctx, "DELETE FROM cursors WHERE workspace = ? AND source = ? AND name = ?", workspace, source, pushMark+kind)
+	if err != nil {
+		return fmt.Errorf("store: clearing a failed push: %w", err)
+	}
+	return nil
+}
+
+// PushFailures lists what did not get through in a workspace, by source.
+func (s *Store) PushFailures(ctx context.Context, workspace string) ([]PushFailure, error) {
+	var out []PushFailure
+	err := s.read(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, "SELECT source, name, value FROM cursors WHERE workspace = ? AND name IN (?, ?) ORDER BY source, name",
+			workspace, pushMark+PushScan, pushMark+PushAlerts)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var f PushFailure
+			var name, value string
+			if err := rows.Scan(&f.Source, &name, &value); err != nil {
+				return err
+			}
+			if err := json.Unmarshal([]byte(value), &f); err != nil {
+				return err
+			}
+			f.Kind = strings.TrimPrefix(name, pushMark)
+			out = append(out, f)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: reading the failed pushes: %w", err)
+	}
+	return out, nil
+}
+
+// SetJudging notes that a workspace is being judged, or that this has ended.
+func (s *Store) SetJudging(ctx context.Context, workspace string, judging bool) error {
+	if judging {
+		return s.SetCursor(ctx, workspace, "", judgingMark, time.Now().UTC().Format(time.RFC3339))
+	}
+	_, err := s.changed(ctx, "DELETE FROM cursors WHERE workspace = ? AND source = '' AND name = ?", workspace, judgingMark)
+	if err != nil {
+		return fmt.Errorf("store: noting the end of an evaluation: %w", err)
+	}
+	return nil
+}
+
+// Judging lists the workspaces whose judging began and was not seen to end.
+func (s *Store) Judging(ctx context.Context) ([]string, error) {
+	var out []string
+	err := s.read(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, "SELECT workspace FROM cursors WHERE source = '' AND name = ? ORDER BY workspace", judgingMark)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var w string
+			if err := rows.Scan(&w); err != nil {
+				return err
+			}
+			out = append(out, w)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: reading what was being judged: %w", err)
+	}
+	return out, nil
+}
+
+// WithAge brings the warnings of an evaluation up to the time they are read: a
+// source that was not scanned for too long is said to be so, once, with the age
+// it has now. old reports whether there is such a source.
+func WithAge(warnings []string, sources []SourceState, now time.Time) (out []string, old bool) {
+	out = warnings
+	var added []string
+	for _, s := range sources {
+		age := now.Sub(s.TakenAt)
+		if age <= staleAfter {
+			continue
+		}
+		old = true
+		// The sentence of an evaluation, which may have found it old already.
+		start := sourceName(s.Source) + " was last scanned "
+		out = slices.DeleteFunc(slices.Clone(out), func(w string) bool {
+			return strings.HasPrefix(w, start) && strings.HasSuffix(w, " days ago")
+		})
+		added = append(added, fmt.Sprintf("%s%d days ago", start, int(age.Hours()/24)))
+	}
+	if !old {
+		return warnings, false
+	}
+	return append(added, out...), true
 }
 
 // SaveEvaluation writes an evaluation. It sets when each finding was first seen,
@@ -555,7 +786,7 @@ func (s *Store) Cursor(ctx context.Context, workspace, source, name string) (str
 }
 
 func (s *Store) SetCursor(ctx context.Context, workspace, source, name, value string) error {
-	_, err := s.db.ExecContext(ctx, "INSERT INTO cursors VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET value = excluded.value", workspace, source, name, value)
+	_, err := s.changed(ctx, "INSERT INTO cursors VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET value = excluded.value", workspace, source, name, value)
 	if err != nil {
 		return fmt.Errorf("store: saving a cursor: %w", err)
 	}
@@ -587,7 +818,10 @@ func readRows[T any](ctx context.Context, q querier, query string, args ...any) 
 	return out, rows.Err()
 }
 
-// SaveAlert records an alert. Past the retention limit the oldest are dropped.
+// SaveAlert records an alert. Past the retention limit of its workspace alerts
+// are dropped, up to one in a hundred later than that: the oldest of the sources
+// that have more than their share, so that one source that floods loses its own
+// and not those of others.
 func (s *Store) SaveAlert(ctx context.Context, workspace string, a model.EnrichedAlert) error {
 	if err := s.saveAlert(ctx, workspace, a); err != nil {
 		return fmt.Errorf("store: saving the alert: %w", err)
@@ -600,18 +834,63 @@ func (s *Store) saveAlert(ctx context.Context, workspace string, a model.Enriche
 	if err != nil {
 		return err
 	}
+	s.mu.Lock()
+	// Counting the alerts reads an index over all that are kept.
+	trim := s.written[workspace]%(s.maxAlerts/100+1) == 0
+	s.written[workspace]++
+	s.mu.Unlock()
 	return s.write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, "INSERT INTO alerts (workspace, data) VALUES (?, ?)", workspace, string(data))
-		if err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO alerts (workspace, data, source) VALUES (?, ?, ?)", workspace, string(data), a.Source); err != nil || !trim {
 			return err
 		}
-		id, err := res.LastInsertId()
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, "DELETE FROM alerts WHERE id <= ?", id-s.maxAlerts)
-		return err
+		return trimAlerts(ctx, tx, workspace, s.maxAlerts)
 	})
+}
+
+func trimAlerts(ctx context.Context, tx *sql.Tx, workspace string, most int64) error {
+	rows, err := tx.QueryContext(ctx, "SELECT source, count(*) FROM alerts WHERE workspace = ? GROUP BY source ORDER BY count(*), source", workspace)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	type kept struct {
+		source string
+		count  int64
+	}
+	var all []kept
+	var total int64
+	for rows.Next() {
+		var k kept
+		if err := rows.Scan(&k.source, &k.count); err != nil {
+			return err
+		}
+		all = append(all, k)
+		total += k.count
+	}
+	if err := rows.Err(); err != nil || total <= most {
+		return err
+	}
+	// From the smallest up: who has less than an equal part of what is left
+	// keeps all of it, and the others get an equal part.
+	left, share := most, int64(0)
+	for i, k := range all {
+		share = left / int64(len(all)-i)
+		if k.count > share {
+			break
+		}
+		left -= k.count
+	}
+	for _, k := range all {
+		if k.count <= share {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM alerts WHERE workspace = ? AND source = ? AND id <=
+			(SELECT id FROM alerts WHERE workspace = ? AND source = ? ORDER BY id DESC LIMIT 1 OFFSET ?)`,
+			workspace, k.source, workspace, k.source, share); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Alerts returns up to limit alerts, newest first. A limit of 0 or less returns
@@ -625,4 +904,59 @@ func (s *Store) Alerts(ctx context.Context, workspace string, limit int) ([]mode
 		return nil, fmt.Errorf("store: reading alerts: %w", err)
 	}
 	return out, nil
+}
+
+// AlertsPage returns limit alerts after the offset newest ones, and how many
+// there are.
+func (s *Store) AlertsPage(ctx context.Context, workspace string, limit, offset int) (out []model.EnrichedAlert, total int, err error) {
+	err = s.read(ctx, func(tx *sql.Tx) error {
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM alerts WHERE workspace = ?", workspace).Scan(&total); err != nil {
+			return err
+		}
+		out, err = readRows[model.EnrichedAlert](ctx, tx, "SELECT data FROM alerts WHERE workspace = ? ORDER BY id DESC LIMIT ? OFFSET ?",
+			workspace, max(limit, 0), max(offset, 0))
+		return err
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("store: reading alerts: %w", err)
+	}
+	return out, total, nil
+}
+
+// fromTwo changes a version 2 database: alerts get the source they came from as
+// a column, and the times of scans are written in full.
+func fromTwo(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE alerts ADD COLUMN source TEXT NOT NULL DEFAULT '';
+		UPDATE alerts SET source = coalesce(json_extract(data, '$.source'), '') WHERE json_valid(data);
+		CREATE INDEX alerts_by_source ON alerts (workspace, source, id);`); err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT id, taken_at FROM scans")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	times := map[int64]time.Time{}
+	for rows.Next() {
+		var id int64
+		var at string
+		if err := rows.Scan(&id, &at); err != nil {
+			return err
+		}
+		t, err := time.Parse(time.RFC3339Nano, at)
+		if err != nil {
+			return err
+		}
+		times[id] = t
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for id, t := range times {
+		if _, err := tx.ExecContext(ctx, "UPDATE scans SET taken_at = ? WHERE id = ?", t.UTC().Format(scanTime), id); err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", schemaVersion))
+	return err
 }

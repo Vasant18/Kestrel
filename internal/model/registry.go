@@ -55,13 +55,13 @@ var _ = register(map[string]Kind{
 	PropSignInName: KindString, PropMetadataReachable: KindBool,
 	PropInstanceID: KindString, PropEndpoint: KindString,
 
-	PropContainerID: KindString, PropImage: KindString, PropImageID: KindString, PropImages: KindList,
+	PropContainerID: KindString, PropContainerIDs: KindList, PropImage: KindString, PropImageID: KindString, PropImages: KindList,
 	PropUser: KindString, PropIsRoot: KindBool, PropPrivileged: KindBool, PropHostNetwork: KindBool,
 	PropHostPID: KindBool, PropPublishedPorts: KindList, PropSourceRepo: KindString,
 
 	PropCVEScan: KindString, PropCVEScanError: KindString, PropSeverity: KindString, PropTitle: KindString,
 	PropPackage: KindString, PropVersion: KindString, PropFixedVersion: KindString, PropExploited: KindBool,
-	PropOS: KindString,
+	PropOS: KindString, PropScanTarget: KindString, PropScanTargetAt: KindTime,
 
 	PropSensitive: KindBool, PropReason: KindString, PropTarget: KindString, PropReadWrite: KindBool,
 

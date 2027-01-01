@@ -1,0 +1,675 @@
+# Posture rules for Google Cloud.
+posture_rules:
+  # Identities
+
+  - id: GCP-IAM-001
+    severity: HIGH
+    category: identity
+    title: "A service account administers the project"
+    why: "Whatever runs as it, or holds a key of it, controls everything in the project."
+    resource: IDENTITY
+    provider: gcp
+    applies:
+      - {property: gcp_principal_type, is: serviceAccount}
+    where:
+      - {property: admin, is: true}
+    fix: "Replace Owner with roles for what the program does."
+    controls: {cis-gcp-4.0.0: ["1.5"], pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: GCP-IAM-002
+    severity: MEDIUM
+    category: identity
+    title: "A service account can give itself more rights"
+    why: "It may act as other accounts or change who can do what."
+    resource: IDENTITY
+    provider: gcp
+    applies:
+      - {property: gcp_principal_type, is: serviceAccount}
+    where:
+      - {property: escalates, is: true}
+    fix: "Take away the permissions listed under escalation, or grant them on single accounts instead of the project."
+    controls: {pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: GCP-IAM-003
+    severity: MEDIUM
+    category: identity
+    title: "A service account has keys that users made"
+    why: "A key file works from anywhere until somebody deletes it."
+    resource: IDENTITY
+    provider: gcp
+    applies:
+      - {property: gcp_principal_type, is: serviceAccount}
+    where:
+      - {property: gcp_user_managed_keys, at_least: 1}
+    fix: "Delete the keys and use an attached service account, workload identity or impersonation."
+    controls: {cis-gcp-4.0.0: ["1.4"], soc2: ["CC6.1"], iso-27001-2022: ["A.5.17"], nist-csf-2.0: ["PR.AA-01"]}
+
+  - id: GCP-IAM-004
+    severity: MEDIUM
+    category: identity
+    title: "A service account key is older than 90 days"
+    resource: ACCESS_KEY
+    provider: gcp
+    applies:
+      - {property: active, is: true}
+    where:
+      - {property: created_at, older_than_days: 90}
+    fix: "Replace the key and delete the old one, or stop using keys."
+    controls: {cis-gcp-4.0.0: ["1.7"], pci-dss-4.0: ["8.6.3"], soc2: ["CC6.1"], iso-27001-2022: ["A.5.17"], nist-csf-2.0: ["PR.AA-01"]}
+
+  - id: GCP-IAM-005
+    severity: CRITICAL
+    category: identity
+    title: "Anyone can act as a service account"
+    resource: IDENTITY
+    provider: gcp
+    applies:
+      - {property: gcp_principal_type, is: serviceAccount}
+    where:
+      - {property: assumable_by_anyone, is: true}
+    fix: "Remove allUsers and allAuthenticatedUsers from the account's policy."
+    controls: {pci-dss-4.0: ["7.2.1"], soc2: ["CC6.1", "CC6.3"], iso-27001-2022: ["A.5.15"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: GCP-IAM-006
+    severity: HIGH
+    category: identity
+    title: "Every identity of a federation pool may act as a service account"
+    why: "Whoever the outside provider signs a token for can become the account."
+    resource: IDENTITY
+    provider: gcp
+    applies:
+      - {property: gcp_principal_type, is: serviceAccount}
+    where:
+      - {property: gcp_pool_wide_trust, is: true}
+    fix: "Grant the role to single subjects or attributes of the pool, and set an attribute condition on the provider."
+    controls: {soc2: ["CC6.3"], iso-27001-2022: ["A.5.15"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: GCP-IAM-007
+    severity: MEDIUM
+    category: identity
+    title: "Users can act as every service account of the project"
+    why: "They have the rights of the strongest account."
+    resource: ACCOUNT
+    provider: gcp
+    where:
+      - {property: gcp_act_as_members, at_least: 1}
+    fix: "Grant Service Account User and Token Creator on single service accounts."
+    controls: {cis-gcp-4.0.0: ["1.6"], pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: GCP-IAM-008
+    severity: MEDIUM
+    category: identity
+    title: "Personal mail accounts have roles"
+    why: "The company does not control how they sign in or when they are closed."
+    resource: ACCOUNT
+    provider: gcp
+    where:
+      - {property: gcp_consumer_accounts, at_least: 1}
+    fix: "Give the roles to accounts of your own domain."
+    controls: {cis-gcp-4.0.0: ["1.1"], soc2: ["CC6.2"], iso-27001-2022: ["A.5.16"], nist-csf-2.0: ["PR.AA-01"]}
+
+  # Storage
+
+  - id: GCP-GCS-001
+    severity: CRITICAL
+    category: storage
+    title: "Bucket is open to anyone"
+    resource: BUCKET
+    provider: gcp
+    where:
+      - {property: public, is: true}
+    fix: "Enforce public access prevention, and remove allUsers and allAuthenticatedUsers."
+    controls: {cis-gcp-4.0.0: ["5.1"], pci-dss-4.0: ["1.4.4"], soc2: ["CC6.1", "CC6.6"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05", "PR.DS-01"]}
+
+  - id: GCP-GCS-002
+    severity: CRITICAL
+    category: storage
+    title: "Anyone can change what is in a bucket"
+    resource: BUCKET
+    provider: gcp
+    where:
+      - {property: gcp_public_write, is: true}
+    fix: "Remove every role with write permissions from allUsers and allAuthenticatedUsers."
+    controls: {cis-gcp-4.0.0: ["5.1"], pci-dss-4.0: ["1.4.4"], soc2: ["CC6.1", "CC6.6"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: GCP-GCS-003
+    severity: LOW
+    category: storage
+    title: "Bucket still uses object permissions"
+    why: "A single object can then be public though the bucket's policy is not."
+    resource: BUCKET
+    provider: gcp
+    where:
+      - {property: gcp_uniform_access, is: false}
+    fix: "Turn on uniform bucket-level access."
+    controls: {cis-gcp-4.0.0: ["5.2"], soc2: ["CC6.1"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: GCP-GCS-004
+    severity: LOW
+    category: storage
+    title: "Nothing stops a bucket from being made public"
+    resource: BUCKET
+    provider: gcp
+    where:
+      - {property: public_access_block, is: false}
+    fix: "Enforce public access prevention on the bucket or by organisation policy."
+    controls: {soc2: ["CC6.6"], iso-27001-2022: ["A.8.3"]}
+
+  # Network
+
+  - id: GCP-NET-001
+    severity: HIGH
+    category: network
+    title: "Firewall rule opens SSH to the internet"
+    resource: FIREWALL
+    provider: gcp
+    where:
+      - {property: open_ports, reaches: [22], protocol: tcp}
+    fix: "Limit the source ranges, or use Identity-Aware Proxy forwarding from 35.235.240.0/20."
+    controls: {cis-gcp-4.0.0: ["3.6"], pci-dss-4.0: ["1.3.1"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: GCP-NET-002
+    severity: HIGH
+    category: network
+    title: "Firewall rule opens RDP to the internet"
+    resource: FIREWALL
+    provider: gcp
+    where:
+      - {property: open_ports, reaches: [3389], protocol: tcp}
+    fix: "Limit the source ranges, or use Identity-Aware Proxy forwarding from 35.235.240.0/20."
+    controls: {cis-gcp-4.0.0: ["3.7"], pci-dss-4.0: ["1.3.1"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: GCP-NET-003
+    severity: HIGH
+    category: network
+    title: "Firewall rule opens a database port to the internet"
+    resource: FIREWALL
+    provider: gcp
+    where:
+      - {property: open_ports, reaches: [1433, 1521, 3306, 5432, 6379, 9200, 11211, 27017], protocol: tcp}
+    fix: "Let only the programs that use the database reach it."
+    controls: {pci-dss-4.0: ["1.3.1", "1.4.4"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: GCP-NET-004
+    severity: HIGH
+    category: network
+    title: "Firewall rule opens every port to the internet"
+    resource: FIREWALL
+    provider: gcp
+    where:
+      - {property: open_ports, contains: all}
+    fix: "Name the ports that have to be open."
+    controls: {pci-dss-4.0: ["1.3.1"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: GCP-NET-005
+    severity: LOW
+    category: network
+    title: "The project still has its default network"
+    why: "It comes with rules that let SSH and RDP in from anywhere."
+    resource: NETWORK
+    provider: gcp
+    applies:
+      - {property: native_type, is: compute.googleapis.com/Network}
+    where:
+      - {property: gcp_default_network, is: true}
+    fix: "Delete it, and make networks with the subnets and rules you need."
+    controls: {cis-gcp-4.0.0: ["3.1"], iso-27001-2022: ["A.8.22"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: GCP-NET-006
+    severity: MEDIUM
+    category: network
+    title: "Legacy network without subnetworks"
+    resource: NETWORK
+    provider: gcp
+    applies:
+      - {property: native_type, is: compute.googleapis.com/Network}
+    where:
+      - {property: gcp_legacy_network, is: true}
+    fix: "Move what runs there to a VPC network and delete the legacy one."
+    controls: {cis-gcp-4.0.0: ["3.2"], iso-27001-2022: ["A.8.22"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: GCP-NET-007
+    severity: LOW
+    category: logging
+    title: "Subnetwork has no flow logs"
+    resource: NETWORK
+    provider: gcp
+    applies:
+      - {property: native_type, is: compute.googleapis.com/Subnetwork}
+    where:
+      - {property: flow_logs, is: false}
+    fix: "Turn on VPC flow logs for the subnetwork."
+    controls: {cis-gcp-4.0.0: ["3.8"], pci-dss-4.0: ["10.2.1"], soc2: ["CC7.2"], iso-27001-2022: ["A.8.15", "A.8.16"], nist-csf-2.0: ["DE.CM-01"]}
+
+  - id: GCP-NET-008
+    severity: MEDIUM
+    category: encryption
+    title: "Load balancer accepts old TLS versions"
+    resource: LOAD_BALANCER
+    provider: gcp
+    applies:
+      - {property: native_type, is: compute.googleapis.com/TlsForwardingRule}
+    where:
+      - {property: min_tls, below: 1.2}
+    fix: "Attach an SSL policy with TLS 1.2 as the lowest version."
+    controls: {pci-dss-4.0: ["4.2.1"], soc2: ["CC6.7"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-02"]}
+
+  # Machines, disks and images
+
+  - id: GCP-VM-001
+    severity: HIGH
+    category: compute
+    title: "Machine uses the default service account with every API scope"
+    why: "The default account often holds Editor, so the machine controls the project."
+    resource: MACHINE
+    provider: gcp
+    applies:
+      - {property: native_type, is: compute.googleapis.com/Instance}
+      - {property: gcp_default_service_account, is: true}
+    where:
+      - {property: gcp_full_api_access, is: true}
+    fix: "Give the machine a service account of its own with only the roles it needs."
+    controls: {cis-gcp-4.0.0: ["4.2"], pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: GCP-VM-002
+    severity: MEDIUM
+    category: compute
+    title: "Machine uses the default service account"
+    resource: MACHINE
+    provider: gcp
+    applies:
+      - {property: native_type, is: compute.googleapis.com/Instance}
+    where:
+      - {property: gcp_default_service_account, is: true}
+    fix: "Give the machine a service account of its own."
+    controls: {cis-gcp-4.0.0: ["4.1"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: GCP-VM-003
+    severity: LOW
+    category: compute
+    title: "Machine accepts the SSH keys of the whole project"
+    resource: MACHINE
+    provider: gcp
+    where:
+      - {property: gcp_block_project_keys, is: false}
+      - {property: gcp_os_login, is: false}
+    fix: "Block project-wide SSH keys on the instance, or turn on OS Login."
+    controls: {cis-gcp-4.0.0: ["4.3"], soc2: ["CC6.1"], iso-27001-2022: ["A.8.5"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: GCP-VM-004
+    severity: MEDIUM
+    category: compute
+    title: "Serial port console is on"
+    why: "It takes connections from any address, which firewall rules do not limit."
+    resource: MACHINE
+    provider: gcp
+    where:
+      - {property: gcp_serial_port, is: true}
+    fix: "Remove the serial-port-enable metadata from the instance and the project."
+    controls: {cis-gcp-4.0.0: ["4.5"], pci-dss-4.0: ["2.2.1"], soc2: ["CC6.1"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: GCP-VM-005
+    severity: MEDIUM
+    category: compute
+    title: "OS Login is off"
+    why: "Who may sign in is then decided by keys in metadata and not by IAM."
+    resource: MACHINE
+    provider: gcp
+    where:
+      - {property: gcp_os_login, is: false}
+    fix: "Set the enable-oslogin metadata to TRUE on the project."
+    controls: {cis-gcp-4.0.0: ["4.4"], pci-dss-4.0: ["2.2.1"], soc2: ["CC6.1"], iso-27001-2022: ["A.8.5"], nist-csf-2.0: ["PR.AA-03"]}
+
+  - id: GCP-VM-006
+    severity: LOW
+    category: network
+    title: "Machine may forward packets of others"
+    resource: MACHINE
+    provider: gcp
+    applies:
+      - {property: native_type, is: compute.googleapis.com/Instance}
+    where:
+      - {property: gcp_ip_forward, is: true}
+    fix: "Turn off IP forwarding unless the machine is a router."
+    controls: {cis-gcp-4.0.0: ["4.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: GCP-VM-007
+    severity: LOW
+    category: compute
+    title: "Shielded VM protections are off"
+    resource: MACHINE
+    provider: gcp
+    where:
+      - any:
+          - {property: gcp_vtpm, is: false}
+          - {property: gcp_integrity_monitoring, is: false}
+    fix: "Turn on vTPM and integrity monitoring."
+    controls: {cis-gcp-4.0.0: ["4.8"], pci-dss-4.0: ["2.2.1"], soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: GCP-VM-009
+    severity: LOW
+    category: compute
+    title: "Secure Boot is off"
+    why: "A changed boot loader or kernel then starts like the real one."
+    resource: MACHINE
+    provider: gcp
+    where:
+      - {property: gcp_secure_boot, is: false}
+    fix: "Turn on Secure Boot, unless the machine needs unsigned drivers."
+    controls: {soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: GCP-VM-008
+    severity: LOW
+    category: network
+    title: "Machine has a public address"
+    resource: MACHINE
+    provider: gcp
+    where:
+      - {property: public_endpoint, is: true}
+    fix: "Remove the external address and reach the machine through a load balancer, Cloud NAT or Identity-Aware Proxy."
+    controls: {cis-gcp-4.0.0: ["4.9"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: GCP-IMG-001
+    severity: CRITICAL
+    category: compute
+    title: "A disk snapshot or image is open to anyone"
+    why: "Anyone with a Google account can copy the disk and read it."
+    resource: SNAPSHOT
+    provider: gcp
+    where:
+      - {property: public, is: true}
+    fix: "Remove allUsers and allAuthenticatedUsers from its policy."
+    controls: {pci-dss-4.0: ["1.4.4"], soc2: ["CC6.1", "CC6.6"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05", "PR.DS-01"]}
+
+  # Databases
+
+  - id: GCP-SQL-001
+    severity: HIGH
+    category: database
+    title: "Cloud SQL accepts connections from any address"
+    resource: DATABASE
+    provider: gcp
+    applies:
+      - {property: native_type, in: [sqladmin.googleapis.com/Instance, sqladmin.googleapis.com/ReadReplica]}
+    where:
+      - {property: internet_exposed, is: true}
+    fix: "Remove 0.0.0.0/0 from the authorised networks and connect with the Cloud SQL connectors."
+    controls: {cis-gcp-4.0.0: ["6.5"], pci-dss-4.0: ["1.4.4"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: GCP-SQL-002
+    severity: MEDIUM
+    category: database
+    title: "Cloud SQL has a public address"
+    resource: DATABASE
+    provider: gcp
+    applies:
+      - {property: native_type, in: [sqladmin.googleapis.com/Instance, sqladmin.googleapis.com/ReadReplica]}
+    where:
+      - {property: public_endpoint, is: true}
+    fix: "Use a private address."
+    controls: {cis-gcp-4.0.0: ["6.6"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: GCP-SQL-003
+    severity: MEDIUM
+    category: encryption
+    title: "Cloud SQL accepts connections without TLS"
+    resource: DATABASE
+    provider: gcp
+    applies:
+      - {property: native_type, in: [sqladmin.googleapis.com/Instance, sqladmin.googleapis.com/ReadReplica]}
+    where:
+      - {property: tls_required, is: false}
+    fix: "Set the SSL mode to accept encrypted connections only."
+    controls: {cis-gcp-4.0.0: ["6.4"], pci-dss-4.0: ["4.2.1"], soc2: ["CC6.7"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-02"]}
+
+  - id: GCP-SQL-004
+    severity: MEDIUM
+    category: database
+    title: "Cloud SQL is not backed up"
+    resource: DATABASE
+    provider: gcp
+    applies:
+      - {property: native_type, is: sqladmin.googleapis.com/Instance}
+    where:
+      - {property: backup, is: false}
+    fix: "Turn on automated backups and point-in-time recovery."
+    controls: {cis-gcp-4.0.0: ["6.7"], soc2: ["A1.2"], iso-27001-2022: ["A.8.13"], nist-csf-2.0: ["PR.DS-11"]}
+
+  - id: GCP-BQ-001
+    severity: CRITICAL
+    category: database
+    title: "BigQuery dataset is open to anyone"
+    resource: DATABASE
+    provider: gcp
+    applies:
+      - {property: native_type, is: bigquery.googleapis.com/Dataset}
+    where:
+      - {property: public, is: true}
+    fix: "Remove allUsers and allAuthenticatedUsers from the dataset's access list."
+    controls: {cis-gcp-4.0.0: ["7.1"], pci-dss-4.0: ["1.4.4"], soc2: ["CC6.1", "CC6.6"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05", "PR.DS-01"]}
+
+  # Kubernetes Engine
+
+  - id: GCP-GKE-001
+    severity: HIGH
+    category: kubernetes
+    title: "Cluster control plane takes connections from any address"
+    resource: CLUSTER
+    provider: gcp
+    where:
+      - {property: internet_exposed, is: true}
+    fix: "Turn on authorised networks, or turn off the public endpoint."
+    controls: {pci-dss-4.0: ["1.3.1"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: GCP-GKE-002
+    severity: HIGH
+    category: kubernetes
+    title: "Cluster uses legacy authorisation"
+    why: "Legacy ABAC grants rights that role bindings do not show."
+    resource: CLUSTER
+    provider: gcp
+    where:
+      - {property: gcp_legacy_abac, is: true}
+    fix: "Turn off legacy authorisation."
+    controls: {pci-dss-4.0: ["7.2.1"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: GCP-GKE-003
+    severity: MEDIUM
+    category: kubernetes
+    title: "Pods can use the identity of their node"
+    why: "Without workload identity and the GKE metadata server, any pod can ask for the node's token."
+    resource: CLUSTER
+    provider: gcp
+    where:
+      - any:
+          - {property: gcp_workload_identity, is: false}
+          - {property: gcp_gke_metadata_server, is: false}
+    fix: "Turn on Workload Identity Federation for GKE and the GKE metadata server on every node pool."
+    controls: {soc2: ["CC6.3"], iso-27001-2022: ["A.5.15"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: GCP-GKE-004
+    severity: MEDIUM
+    category: kubernetes
+    title: "Cluster nodes use the default service account"
+    resource: CLUSTER
+    provider: gcp
+    where:
+      - {property: gcp_default_service_account, is: true}
+    fix: "Give the node pools a service account that can only write logs and metrics and pull images."
+    controls: {pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: GCP-GKE-005
+    severity: LOW
+    category: kubernetes
+    title: "Cluster does not enforce network policies"
+    resource: CLUSTER
+    provider: gcp
+    where:
+      - {property: network_policy, is: false}
+    fix: "Use Dataplane V2 or turn on network policy enforcement."
+    controls: {pci-dss-4.0: ["1.2.1"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.22"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: GCP-GKE-006
+    severity: HIGH
+    category: kubernetes
+    title: "Cluster accepts a password or client certificate"
+    why: "Neither can be taken back from one person."
+    resource: CLUSTER
+    provider: gcp
+    where:
+      - any:
+          - {property: gcp_basic_auth, is: true}
+          - {property: gcp_client_certificate, is: true}
+    fix: "Turn off basic authentication and the client certificate."
+    controls: {soc2: ["CC6.1"], iso-27001-2022: ["A.8.5"], nist-csf-2.0: ["PR.AA-03"]}
+
+  # Serverless and registries
+
+  - id: GCP-RUN-001
+    severity: MEDIUM
+    category: compute
+    title: "Cloud Run service can be called by anyone"
+    resource: WORKLOAD
+    provider: gcp
+    where:
+      - {property: public, is: true}
+    fix: "If the service is not a public website or API, remove allUsers from run.invoker."
+    controls: {soc2: ["CC6.6"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: GCP-FN-001
+    severity: MEDIUM
+    category: compute
+    title: "Function can be called by anyone"
+    resource: FUNCTION
+    provider: gcp
+    where:
+      - {property: public, is: true}
+    fix: "If the function is not meant to be public, remove allUsers from its invoker role."
+    controls: {soc2: ["CC6.6"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: GCP-AR-001
+    severity: HIGH
+    category: supply-chain
+    title: "Artifact repository is open to anyone"
+    resource: REGISTRY
+    provider: gcp
+    where:
+      - {property: public, is: true}
+    fix: "Remove allUsers and allAuthenticatedUsers unless you publish these artifacts."
+    controls: {soc2: ["CC6.1"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05"]}
+
+  # Secrets, keys and messages
+
+  - id: GCP-SEC-001
+    severity: CRITICAL
+    category: secrets
+    title: "A secret is open to anyone"
+    resource: SECRET_STORE
+    provider: gcp
+    where:
+      - {property: public, is: true}
+    fix: "Remove allUsers and allAuthenticatedUsers, then replace the secret."
+    controls: {pci-dss-4.0: ["7.2.1"], soc2: ["CC6.1"], iso-27001-2022: ["A.5.17", "A.8.3"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: GCP-KMS-001
+    severity: CRITICAL
+    category: encryption
+    title: "A KMS key is open to anyone"
+    resource: KEY
+    provider: gcp
+    where:
+      - {property: public, is: true}
+    fix: "Remove allUsers and allAuthenticatedUsers from the key's policy."
+    controls: {cis-gcp-4.0.0: ["1.9"], pci-dss-4.0: ["3.6.1"], soc2: ["CC6.1"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-01"]}
+
+  - id: GCP-KMS-002
+    severity: LOW
+    category: encryption
+    title: "A KMS key does not rotate within 90 days"
+    resource: KEY
+    provider: gcp
+    applies:
+      - {property: native_type, is: cloudkms.googleapis.com/CryptoKey}
+    where:
+      - any:
+          - {property: rotation, is: false}
+          - {property: gcp_rotation_days, at_least: 91}
+    fix: "Set a rotation period of 90 days or less."
+    controls: {cis-gcp-4.0.0: ["1.10"], pci-dss-4.0: ["3.7.4"], soc2: ["CC6.1"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-01"]}
+
+  - id: GCP-PUB-001
+    severity: HIGH
+    category: storage
+    title: "A topic or subscription is open to anyone"
+    resource: QUEUE
+    provider: gcp
+    where:
+      - {property: public, is: true}
+    fix: "Remove allUsers and allAuthenticatedUsers from its policy."
+    controls: {soc2: ["CC6.1"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: GCP-PUB-002
+    severity: MEDIUM
+    category: encryption
+    title: "Messages are pushed over plain HTTP"
+    resource: QUEUE
+    provider: gcp
+    applies:
+      - {property: native_type, is: pubsub.googleapis.com/PushSubscription}
+    where:
+      - {property: gcp_push_https, is: false}
+    fix: "Push to an https address."
+    controls: {pci-dss-4.0: ["4.2.1"], soc2: ["CC6.7"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-02"]}
+
+  # Logging
+
+  - id: GCP-LOG-001
+    severity: MEDIUM
+    category: logging
+    title: "Data reads and writes are not logged"
+    resource: ACCOUNT
+    provider: gcp
+    where:
+      - {property: gcp_data_access_logs, is: false}
+    fix: "Turn on Data Read and Data Write audit logs for all services, with no exempted members."
+    controls: {cis-gcp-4.0.0: ["2.1"], pci-dss-4.0: ["10.2.1"], soc2: ["CC7.2"], iso-27001-2022: ["A.8.15"], nist-csf-2.0: ["PR.PS-04"]}
+
+  - id: GCP-LOG-002
+    severity: LOW
+    category: logging
+    title: "No sink exports every log entry"
+    resource: ACCOUNT
+    provider: gcp
+    where:
+      - {property: gcp_log_sink_all, is: false}
+    fix: "Add a sink without a filter or exclusions. A sink of the organisation is not seen here."
+    controls: {cis-gcp-4.0.0: ["2.2"], pci-dss-4.0: ["10.3.3"], soc2: ["CC7.2"], iso-27001-2022: ["A.8.15"], nist-csf-2.0: ["PR.PS-04"]}
+
+  # AI
+
+  - id: GCP-AI-001
+    severity: MEDIUM
+    category: ai
+    title: "Workbench notebook has a public address"
+    resource: AI_SERVICE
+    provider: gcp
+    applies:
+      - {property: native_type, is: notebooks.googleapis.com/Instance}
+    where:
+      - {property: public_endpoint, is: true}
+    fix: "Create the instance without an external address."
+    controls: {soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: GCP-AI-002
+    severity: CRITICAL
+    category: ai
+    title: "Workbench notebook is open to anyone"
+    why: "A notebook runs code as its service account."
+    resource: AI_SERVICE
+    provider: gcp
+    applies:
+      - {property: native_type, is: notebooks.googleapis.com/Instance}
+    where:
+      - {property: public, is: true}
+    fix: "Remove allUsers and allAuthenticatedUsers from the instance's policy."
+    controls: {soc2: ["CC6.1", "CC6.6"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05"]}

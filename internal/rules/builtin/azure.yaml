@@ -1,0 +1,802 @@
+posture_rules:
+  # Identities and the subscription's roles
+
+  - id: AZURE-IAM-001
+    severity: MEDIUM
+    category: identity
+    title: "A custom role allows every action"
+    resource: ACCOUNT
+    provider: azure
+    where:
+      - {property: azure_custom_owner_roles, at_least: 1}
+    fix: "Replace the role's actions with the ones its holders need."
+    controls: {cis-azure-3.0.0: ["2.23"], pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AZURE-IAM-002
+    severity: MEDIUM
+    category: identity
+    title: "More than three principals own the subscription"
+    resource: ACCOUNT
+    provider: azure
+    where:
+      - {property: azure_owners, at_least: 4}
+    fix: "Keep Owner for a few people, and give the others a narrower role or make Owner something that is activated for a time."
+    controls: {pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AZURE-IAM-003
+    severity: HIGH
+    category: identity
+    title: "An application or managed identity owns the subscription"
+    why: "Whatever runs as it, or holds its secret, controls everything in the subscription."
+    resource: ACCOUNT
+    provider: azure
+    where:
+      - {property: azure_workload_owners, at_least: 1}
+    fix: "Replace Owner with a role that covers what the program does, at the narrowest scope."
+    controls: {pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AZURE-IAM-004
+    severity: HIGH
+    category: identity
+    title: "A managed identity has full control of the subscription"
+    resource: IDENTITY
+    provider: azure
+    where:
+      - {property: admin, is: true}
+    fix: "Give the identity a role for what its workload does, at the narrowest scope."
+    controls: {pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AZURE-IAM-005
+    severity: HIGH
+    category: identity
+    title: "A managed identity can grant itself more rights"
+    resource: IDENTITY
+    provider: azure
+    where:
+      - {property: escalates, is: true}
+    fix: "Remove the right to write role assignments and role definitions from the identity."
+    controls: {pci-dss-4.0: ["7.2.1", "7.2.2"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AZURE-IAM-006
+    severity: HIGH
+    category: identity
+    title: "A pull request can sign in as a managed identity"
+    why: "Workflows of pull requests run code that has not been reviewed."
+    resource: IDENTITY
+    provider: azure
+    where:
+      - {property: federated_subjects, matches: ["token.actions.githubusercontent.com repo:*:pull_request"]}
+    fix: "Trust a protected branch or an environment with required reviewers instead of pull requests."
+    controls: {pci-dss-4.0: ["7.2.1"], soc2: ["CC6.1", "CC6.3"], iso-27001-2022: ["A.5.15"], nist-csf-2.0: ["PR.AA-05"]}
+
+  # Storage
+
+  - id: AZURE-STG-001
+    severity: CRITICAL
+    category: storage
+    title: "Storage container is open to anyone"
+    resource: BUCKET
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.Storage/storageAccounts/blobServices/containers"}
+    where:
+      - {property: public, is: true}
+    fix: "Set the container's access level to private, and turn off anonymous access on the account."
+    controls: {cis-azure-3.0.0: ["4.17"], pci-dss-4.0: ["1.4.4"], soc2: ["CC6.1", "CC6.6"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05", "PR.DS-01"]}
+
+  - id: AZURE-STG-002
+    severity: MEDIUM
+    category: storage
+    title: "Storage account allows anonymous access to be turned on"
+    resource: BUCKET
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.Storage/storageAccounts"}
+      - {property: engine, not: filestorage}
+    where:
+      - {property: public_access_block, is: false}
+    fix: "Set allowBlobPublicAccess to false on the account."
+    controls: {cis-azure-3.0.0: ["4.17"], pci-dss-4.0: ["1.4.4"], soc2: ["CC6.1"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AZURE-STG-003
+    severity: MEDIUM
+    category: encryption
+    title: "Storage account accepts plain HTTP"
+    resource: BUCKET
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.Storage/storageAccounts"}
+    where:
+      - {property: tls_required, is: false}
+    fix: "Turn on \"Secure transfer required\"."
+    controls: {cis-azure-3.0.0: ["4.1"], pci-dss-4.0: ["4.2.1"], soc2: ["CC6.7"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-02"]}
+
+  - id: AZURE-STG-004
+    severity: MEDIUM
+    category: encryption
+    title: "Storage account accepts old TLS versions"
+    resource: BUCKET
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.Storage/storageAccounts"}
+    where:
+      - {property: min_tls, below: 1.2}
+    fix: "Set the minimum TLS version to 1.2 or later."
+    controls: {cis-azure-3.0.0: ["4.15"], pci-dss-4.0: ["4.2.1"], soc2: ["CC6.7"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-02"]}
+
+  - id: AZURE-STG-005
+    severity: LOW
+    category: storage
+    title: "Storage account accepts its shared keys"
+    why: "A key or a signature made with it gives access without an identity that can be traced or limited."
+    resource: BUCKET
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.Storage/storageAccounts"}
+    where:
+      - {property: local_auth, is: true}
+    fix: "Turn off shared key access once every client signs in with Entra ID."
+    controls: {pci-dss-4.0: ["7.2.1"], soc2: ["CC6.1"], iso-27001-2022: ["A.5.17"], nist-csf-2.0: ["PR.AA-01"]}
+
+  - id: AZURE-STG-006
+    severity: MEDIUM
+    category: network
+    title: "Storage account can be reached from any network"
+    resource: BUCKET
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.Storage/storageAccounts"}
+    where:
+      - {property: azure_any_network, is: true}
+    fix: "Set the default network rule to Deny and allow the networks that need the account, or turn public network access off."
+    controls: {cis-azure-3.0.0: ["4.7"], pci-dss-4.0: ["1.3.1"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AZURE-STG-007
+    severity: LOW
+    category: storage
+    title: "Deleted blobs can not be brought back"
+    resource: BUCKET
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.Storage/storageAccounts"}
+      - {property: engine, not: filestorage}
+    where:
+      - {property: azure_soft_delete, is: false}
+    fix: "Turn on soft delete for blobs."
+    controls: {cis-azure-3.0.0: ["4.10"], soc2: ["A1.2"], iso-27001-2022: ["A.8.13"], nist-csf-2.0: ["PR.DS-11"]}
+
+  - id: AZURE-STG-008
+    severity: LOW
+    category: network
+    title: "Storage account has public network access on"
+    resource: BUCKET
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.Storage/storageAccounts"}
+    where:
+      - {property: public_endpoint, is: true}
+    fix: "Turn public network access off and use a private endpoint."
+    controls: {cis-azure-3.0.0: ["4.6"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  # Databases
+
+  - id: AZURE-DB-001
+    severity: HIGH
+    category: database
+    title: "SQL server accepts connections from any address"
+    resource: DATABASE
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.Sql/servers"}
+    where:
+      - {property: internet_exposed, is: true}
+    fix: "Remove the firewall rules that cover the internet, or turn public network access off and use a private endpoint."
+    controls: {cis-azure-3.0.0: ["5.1.2"], pci-dss-4.0: ["1.4.4", "1.3.1"], soc2: ["CC6.1", "CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AZURE-DB-002
+    severity: MEDIUM
+    category: network
+    title: "Database lets in the resources of any Azure customer"
+    resource: DATABASE
+    provider: azure
+    applies:
+      - {property: native_type, in: ["Microsoft.Sql/servers", "Microsoft.DBforMySQL/flexibleServers", "Microsoft.DocumentDB/databaseAccounts"]}
+    where:
+      - {property: azure_services_allowed, is: true}
+    fix: "Remove the 0.0.0.0 rule and allow your own resources by their network or private endpoint."
+    controls: {pci-dss-4.0: ["1.3.1"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AZURE-DB-003
+    severity: MEDIUM
+    category: logging
+    title: "SQL server auditing is off"
+    resource: DATABASE
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.Sql/servers"}
+    where:
+      - {property: logging, is: false}
+    fix: "Turn on auditing on the server."
+    controls: {cis-azure-3.0.0: ["5.1.1"], pci-dss-4.0: ["10.2.1"], soc2: ["CC7.2"], iso-27001-2022: ["A.8.15"], nist-csf-2.0: ["PR.PS-04"]}
+
+  - id: AZURE-DB-004
+    severity: LOW
+    category: logging
+    title: "SQL audit records are kept for 90 days or less"
+    resource: DATABASE
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.Sql/servers"}
+      - {property: logging, is: true}
+    where:
+      - {property: azure_audit_retention_days, at_least: 1}
+      - {property: azure_audit_retention_days, below: 91}
+    fix: "Keep audit records for more than 90 days."
+    controls: {cis-azure-3.0.0: ["5.1.6"], soc2: ["CC7.2"], iso-27001-2022: ["A.8.15"], nist-csf-2.0: ["PR.PS-04"]}
+
+  - id: AZURE-DB-005
+    severity: MEDIUM
+    category: identity
+    title: "SQL server has no Entra administrator"
+    resource: DATABASE
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.Sql/servers"}
+    where:
+      - {property: azure_entra_admin, is: false}
+    fix: "Set an Entra administrator and sign in with Entra ID."
+    controls: {cis-azure-3.0.0: ["5.1.4"], soc2: ["CC6.1"], iso-27001-2022: ["A.5.17"], nist-csf-2.0: ["PR.AA-01"]}
+
+  - id: AZURE-DB-006
+    severity: HIGH
+    category: encryption
+    title: "SQL database is not encrypted at rest"
+    resource: DATABASE
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.Sql/servers/databases"}
+    where:
+      - {property: encrypted, is: false}
+    fix: "Turn on transparent data encryption."
+    controls: {cis-azure-3.0.0: ["5.1.5"], pci-dss-4.0: ["3.5.1"], soc2: ["CC6.1"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-01"]}
+
+  - id: AZURE-DB-007
+    severity: LOW
+    category: encryption
+    title: "SQL server's encryption key is managed by the service"
+    resource: DATABASE
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.Sql/servers"}
+    where:
+      - {property: customer_key, is: false}
+    fix: "Use a key from a key vault as the encryption protector where your policy asks for it."
+    controls: {cis-azure-3.0.0: ["5.1.3"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-01"]}
+
+  - id: AZURE-DB-008
+    severity: HIGH
+    category: encryption
+    title: "PostgreSQL server accepts connections without TLS"
+    resource: DATABASE
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.DBforPostgreSQL/flexibleServers"}
+    where:
+      - {property: tls_required, is: false}
+    fix: "Set require_secure_transport to ON."
+    controls: {cis-azure-3.0.0: ["5.2.1"], pci-dss-4.0: ["4.2.1"], soc2: ["CC6.7"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-02"]}
+
+  - id: AZURE-DB-009
+    severity: MEDIUM
+    category: encryption
+    title: "MySQL server accepts old TLS versions"
+    resource: DATABASE
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.DBforMySQL/flexibleServers"}
+    where:
+      - {property: min_tls, below: 1.2}
+    fix: "Set the minimum TLS version to 1.2 or later."
+    controls: {cis-azure-3.0.0: ["5.3.2"], pci-dss-4.0: ["4.2.1"], soc2: ["CC6.7"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-02"]}
+
+  - id: AZURE-DB-010
+    severity: LOW
+    category: identity
+    title: "Cosmos DB account accepts its keys"
+    resource: DATABASE
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.DocumentDB/databaseAccounts"}
+    where:
+      - {property: local_auth, is: true}
+    fix: "Turn off key based authentication once clients use Entra ID."
+    controls: {soc2: ["CC6.1"], iso-27001-2022: ["A.5.17"], nist-csf-2.0: ["PR.AA-01"]}
+
+  - id: AZURE-DB-011
+    severity: HIGH
+    category: database
+    title: "Database accepts connections from any address"
+    resource: DATABASE
+    provider: azure
+    applies:
+      - {property: native_type, in: ["Microsoft.DBforPostgreSQL/flexibleServers", "Microsoft.DBforMySQL/flexibleServers"]}
+    where:
+      - {property: internet_exposed, is: true}
+    fix: "Remove the firewall rules that cover the internet, or turn public network access off and use a private endpoint."
+    controls: {pci-dss-4.0: ["1.4.4", "1.3.1"], soc2: ["CC6.1", "CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AZURE-DB-012
+    severity: HIGH
+    category: database
+    title: "Cosmos DB account can be reached from any network"
+    resource: DATABASE
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.DocumentDB/databaseAccounts"}
+    where:
+      - {property: azure_any_network, is: true}
+    fix: "Allow selected networks only, or turn public network access off."
+    controls: {cis-azure-3.0.0: ["5.4.1"], pci-dss-4.0: ["1.4.4", "1.3.1"], soc2: ["CC6.1", "CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AZURE-DB-013
+    severity: MEDIUM
+    category: network
+    title: "PostgreSQL server lets in the resources of any Azure customer"
+    resource: DATABASE
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.DBforPostgreSQL/flexibleServers"}
+    where:
+      - {property: azure_services_allowed, is: true}
+    fix: "Remove the 0.0.0.0 rule and allow your own resources by their network or private endpoint."
+    controls: {cis-azure-3.0.0: ["5.2.5"], pci-dss-4.0: ["1.3.1"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AZURE-DB-014
+    severity: MEDIUM
+    category: identity
+    title: "PostgreSQL server has no Entra administrator"
+    resource: DATABASE
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.DBforPostgreSQL/flexibleServers"}
+    where:
+      - {property: azure_entra_admin, is: false}
+    fix: "Set an Entra administrator and sign in with Entra ID."
+    controls: {soc2: ["CC6.1"], iso-27001-2022: ["A.5.17"], nist-csf-2.0: ["PR.AA-01"]}
+
+  - id: AZURE-DB-015
+    severity: HIGH
+    category: encryption
+    title: "MySQL server accepts connections without TLS"
+    resource: DATABASE
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.DBforMySQL/flexibleServers"}
+    where:
+      - {property: tls_required, is: false}
+    fix: "Set require_secure_transport to ON."
+    controls: {cis-azure-3.0.0: ["5.3.1"], pci-dss-4.0: ["4.2.1"], soc2: ["CC6.7"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-02"]}
+
+  - id: AZURE-DB-016
+    severity: MEDIUM
+    category: encryption
+    title: "Database accepts old TLS versions"
+    resource: DATABASE
+    provider: azure
+    applies:
+      - {property: native_type, in: ["Microsoft.Sql/servers", "Microsoft.DBforPostgreSQL/flexibleServers"]}
+    where:
+      - {property: min_tls, below: 1.2}
+    fix: "Set the minimum TLS version to 1.2 or later."
+    controls: {pci-dss-4.0: ["4.2.1"], soc2: ["CC6.7"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-02"]}
+
+  # Key vaults
+
+  - id: AZURE-KV-001
+    severity: MEDIUM
+    category: secrets
+    title: "Key vault can be purged"
+    why: "A deleted vault or secret can then be destroyed for good before anyone notices."
+    resource: SECRET_STORE
+    provider: azure
+    where:
+      - {any: [{property: deletion_protection, is: false}, {property: azure_soft_delete, is: false}]}
+    fix: "Turn on soft delete and purge protection."
+    controls: {cis-azure-3.0.0: ["3.3.5"], soc2: ["A1.2"], iso-27001-2022: ["A.8.13"], nist-csf-2.0: ["PR.DS-11"]}
+
+  - id: AZURE-KV-002
+    severity: LOW
+    category: secrets
+    title: "Key vault uses access policies instead of roles"
+    resource: SECRET_STORE
+    provider: azure
+    where:
+      - {property: azure_rbac_authorization, is: false}
+    fix: "Move the vault to the Azure role-based access control permission model."
+    controls: {cis-azure-3.0.0: ["3.3.6"], soc2: ["CC6.3"], iso-27001-2022: ["A.5.15"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AZURE-KV-003
+    severity: MEDIUM
+    category: network
+    title: "Key vault can be reached from any network"
+    resource: SECRET_STORE
+    provider: azure
+    where:
+      - {property: azure_any_network, is: true}
+    fix: "Use a private endpoint, or set the vault's firewall to deny by default."
+    controls: {pci-dss-4.0: ["1.3.1"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AZURE-KV-004
+    severity: MEDIUM
+    category: logging
+    title: "Key vault access is not logged"
+    resource: SECRET_STORE
+    provider: azure
+    where:
+      - {property: logging, is: false}
+    fix: "Add a diagnostic setting that keeps the vault's audit logs."
+    controls: {cis-azure-3.0.0: ["6.1.4"], pci-dss-4.0: ["10.2.1"], soc2: ["CC7.2"], iso-27001-2022: ["A.8.15"], nist-csf-2.0: ["PR.PS-04"]}
+
+  # Networks and machines
+
+  - id: AZURE-NET-001
+    severity: HIGH
+    category: network
+    title: "Machine accepts SSH from the internet"
+    resource: MACHINE
+    provider: azure
+    where:
+      - {property: open_ports, reaches: [22], protocol: tcp}
+    fix: "Remove the rule that lets the internet in, and use Bastion, a VPN or just-in-time access."
+    controls: {cis-azure-3.0.0: ["7.2"], pci-dss-4.0: ["1.3.1", "1.2.8"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20", "A.8.22"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AZURE-NET-002
+    severity: CRITICAL
+    category: network
+    title: "Machine accepts every TCP port from the internet"
+    resource: MACHINE
+    provider: azure
+    where:
+      - {property: open_ports, matches: [all, "tcp/0-65535", "tcp/1-65535"]}
+    fix: "Allow only the ports the machine serves, from the sources that need them."
+    controls: {pci-dss-4.0: ["1.3.1"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AZURE-NET-003
+    severity: MEDIUM
+    category: network
+    title: "Network security group lets the internet reach SSH"
+    resource: FIREWALL
+    provider: azure
+    where:
+      - {property: open_ports, reaches: [22], protocol: tcp}
+    fix: "Limit the source of the rule to the addresses that need it."
+    controls: {cis-azure-3.0.0: ["7.2"], pci-dss-4.0: ["1.3.1", "1.2.8"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AZURE-NET-004
+    severity: LOW
+    category: network
+    title: "Network has no flow logs"
+    resource: NETWORK
+    provider: azure
+    where:
+      - {property: flow_logs, is: false}
+    fix: "Turn on virtual network flow logs."
+    controls: {cis-azure-3.0.0: ["6.1.5"], pci-dss-4.0: ["10.2.1", "10.2.2"], soc2: ["CC7.2"], iso-27001-2022: ["A.8.15", "A.8.16"], nist-csf-2.0: ["DE.CM-01"]}
+
+  - id: AZURE-NET-005
+    severity: LOW
+    category: logging
+    title: "Flow logs are kept for 90 days or less"
+    resource: NETWORK
+    provider: azure
+    applies:
+      - {property: flow_logs, is: true}
+    where:
+      - {property: azure_flow_log_days, at_least: 1}
+      - {property: azure_flow_log_days, below: 91}
+    fix: "Keep flow logs for more than 90 days."
+    controls: {cis-azure-3.0.0: ["7.5"], soc2: ["CC7.2"], iso-27001-2022: ["A.8.15"], nist-csf-2.0: ["PR.PS-04"]}
+
+  - id: AZURE-NET-006
+    severity: HIGH
+    category: network
+    title: "Machine accepts RDP from the internet"
+    resource: MACHINE
+    provider: azure
+    where:
+      - {property: open_ports, reaches: [3389], protocol: tcp}
+    fix: "Remove the rule that lets the internet in, and use Bastion, a VPN or just-in-time access."
+    controls: {cis-azure-3.0.0: ["7.1"], pci-dss-4.0: ["1.3.1", "1.2.8"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20", "A.8.22"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AZURE-NET-007
+    severity: MEDIUM
+    category: network
+    title: "Network security group lets the internet reach RDP"
+    resource: FIREWALL
+    provider: azure
+    where:
+      - {property: open_ports, reaches: [3389], protocol: tcp}
+    fix: "Limit the source of the rule to the addresses that need it."
+    controls: {cis-azure-3.0.0: ["7.1"], pci-dss-4.0: ["1.3.1", "1.2.8"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AZURE-NET-008
+    severity: MEDIUM
+    category: network
+    title: "Network security group lets the internet reach database ports"
+    resource: FIREWALL
+    provider: azure
+    where:
+      - {property: open_ports, reaches: [1433, 3306, 5432, 6379, 9200, 27017], protocol: tcp}
+    fix: "Limit the source of the rule to the addresses that need it."
+    controls: {pci-dss-4.0: ["1.3.1", "1.2.8"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AZURE-VM-001
+    severity: MEDIUM
+    category: compute
+    title: "Linux machine accepts SSH passwords"
+    resource: MACHINE
+    provider: azure
+    applies:
+      - {property: os, is: linux}
+    where:
+      - {property: azure_password_login, is: true}
+    fix: "Use SSH keys or Entra sign-in and disable password authentication."
+    controls: {soc2: ["CC6.1"], iso-27001-2022: ["A.5.17", "A.8.5"], nist-csf-2.0: ["PR.AA-03"]}
+
+  - id: AZURE-VM-002
+    severity: LOW
+    category: compute
+    title: "Machine starts without secure boot"
+    resource: MACHINE
+    provider: azure
+    where:
+      - {property: azure_secure_boot, is: false}
+    fix: "Use a Trusted Launch machine with secure boot."
+    controls: {soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: AZURE-VM-003
+    severity: LOW
+    category: encryption
+    title: "Attached disk is encrypted with a key of the platform"
+    resource: DISK
+    provider: azure
+    applies:
+      - {property: status, in: [attached, reserved, frozen]}
+    where:
+      - {property: customer_key, is: false}
+    fix: "Attach a disk encryption set where your policy asks for your own key."
+    controls: {cis-azure-3.0.0: ["8.3"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-01"]}
+
+  - id: AZURE-VM-004
+    severity: LOW
+    category: storage
+    title: "Disk can be exported over the public network"
+    resource: DISK
+    provider: azure
+    where:
+      - {property: public_endpoint, is: true}
+    fix: "Set the disk's network access policy to DenyAll or AllowPrivate."
+    controls: {pci-dss-4.0: ["1.3.1"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AZURE-VM-005
+    severity: LOW
+    category: encryption
+    title: "Unattached disk is encrypted with a key of the platform"
+    resource: DISK
+    provider: azure
+    applies:
+      - {property: status, is: unattached}
+    where:
+      - {property: customer_key, is: false}
+    fix: "Attach a disk encryption set where your policy asks for your own key."
+    controls: {cis-azure-3.0.0: ["8.4"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-01"]}
+
+  # Apps, containers and clusters
+
+  - id: AZURE-APP-001
+    severity: MEDIUM
+    category: encryption
+    title: "App accepts plain HTTP"
+    resource: FUNCTION
+    provider: azure
+    where:
+      - {property: tls_required, is: false}
+    fix: "Turn on \"HTTPS only\"."
+    controls: {cis-azure-3.0.0: ["9.1"], pci-dss-4.0: ["4.2.1"], soc2: ["CC6.7"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-02"]}
+
+  - id: AZURE-APP-002
+    severity: MEDIUM
+    category: encryption
+    title: "App accepts old TLS versions"
+    resource: FUNCTION
+    provider: azure
+    where:
+      - {property: min_tls, below: 1.2}
+    fix: "Set the minimum inbound TLS version to 1.2 or later."
+    controls: {cis-azure-3.0.0: ["9.4"], pci-dss-4.0: ["4.2.1"], soc2: ["CC6.7"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-02"]}
+
+  - id: AZURE-APP-003
+    severity: MEDIUM
+    category: encryption
+    title: "App accepts uploads over plain FTP"
+    resource: FUNCTION
+    provider: azure
+    where:
+      - {property: azure_plain_ftp, is: true}
+    fix: "Set the FTP state to FTPS only or disabled."
+    controls: {cis-azure-3.0.0: ["9.3"], pci-dss-4.0: ["4.2.1", "2.2.7"], soc2: ["CC6.7"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-02"]}
+
+  - id: AZURE-APP-004
+    severity: MEDIUM
+    category: compute
+    title: "Remote debugging of an app is on"
+    resource: FUNCTION
+    provider: azure
+    where:
+      - {property: azure_remote_debugging, is: true}
+    fix: "Turn remote debugging off."
+    controls: {soc2: ["CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: AZURE-AKS-001
+    severity: HIGH
+    category: kubernetes
+    title: "Kubernetes API server is open to any address"
+    resource: CLUSTER
+    provider: azure
+    where:
+      - {property: internet_exposed, is: true}
+    fix: "Make the cluster private, or list the address ranges that may reach the API server."
+    controls: {pci-dss-4.0: ["1.3.1"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AZURE-AKS-002
+    severity: MEDIUM
+    category: kubernetes
+    title: "Cluster has local accounts that bypass Entra ID"
+    resource: CLUSTER
+    provider: azure
+    where:
+      - {property: local_auth, is: true}
+    fix: "Turn local accounts off on the cluster."
+    controls: {soc2: ["CC6.1", "CC6.3"], iso-27001-2022: ["A.5.17", "A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AZURE-AKS-003
+    severity: HIGH
+    category: kubernetes
+    title: "Cluster runs without Kubernetes role-based access control"
+    resource: CLUSTER
+    provider: azure
+    where:
+      - {property: azure_kubernetes_rbac, is: false}
+    fix: "Create a cluster with role-based access control on; it can not be turned on later."
+    controls: {pci-dss-4.0: ["7.2.1"], soc2: ["CC6.3"], iso-27001-2022: ["A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AZURE-AKS-004
+    severity: MEDIUM
+    category: kubernetes
+    title: "Cluster does not enforce network policies"
+    resource: CLUSTER
+    provider: azure
+    where:
+      - {property: network_policy, is: false}
+    fix: "Create the cluster with a network policy engine such as Cilium, Calico or Azure."
+    controls: {pci-dss-4.0: ["1.2.1", "1.4.1"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.22"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AZURE-ACR-001
+    severity: HIGH
+    category: supply-chain
+    title: "Anyone can pull images from the registry"
+    resource: REGISTRY
+    provider: azure
+    where:
+      - {property: anonymous_access, is: true}
+    fix: "Turn anonymous pull off."
+    controls: {pci-dss-4.0: ["1.4.4"], soc2: ["CC6.1"], iso-27001-2022: ["A.8.3"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: AZURE-ACR-002
+    severity: MEDIUM
+    category: identity
+    title: "Registry's admin user is on"
+    resource: REGISTRY
+    provider: azure
+    where:
+      - {property: local_auth, is: true}
+    fix: "Turn the admin user off and pull with managed identities."
+    controls: {soc2: ["CC6.1"], iso-27001-2022: ["A.5.17"], nist-csf-2.0: ["PR.AA-01"]}
+
+  # AI services and message brokers
+
+  - id: AZURE-AI-001
+    severity: MEDIUM
+    category: ai
+    title: "AI service can be reached from any network"
+    resource: AI_SERVICE
+    provider: azure
+    where:
+      - {property: azure_any_network, is: true}
+    fix: "Use a private endpoint or a firewall that denies by default."
+    controls: {pci-dss-4.0: ["1.3.1"], soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: AZURE-AI-002
+    severity: MEDIUM
+    category: ai
+    title: "AI service accepts its keys"
+    why: "Anyone who holds a key can use the models at the subscription's expense, and can not be told apart."
+    resource: AI_SERVICE
+    provider: azure
+    applies:
+      - {property: native_type, is: "Microsoft.CognitiveServices/accounts"}
+    where:
+      - {property: local_auth, is: true}
+    fix: "Disable local authentication and call the service with Entra ID."
+    controls: {soc2: ["CC6.1"], iso-27001-2022: ["A.5.17"], nist-csf-2.0: ["PR.AA-01"]}
+
+  - id: AZURE-MSG-001
+    severity: LOW
+    category: identity
+    title: "Message namespace accepts shared access keys"
+    resource: QUEUE
+    provider: azure
+    where:
+      - {property: local_auth, is: true}
+    fix: "Disable local authentication and use Entra ID."
+    controls: {soc2: ["CC6.1"], iso-27001-2022: ["A.5.17"], nist-csf-2.0: ["PR.AA-01"]}
+
+  - id: AZURE-MSG-002
+    severity: MEDIUM
+    category: encryption
+    title: "Message namespace accepts old TLS versions"
+    resource: QUEUE
+    provider: azure
+    where:
+      - {property: min_tls, below: 1.2}
+    fix: "Set the minimum TLS version to 1.2."
+    controls: {pci-dss-4.0: ["4.2.1"], soc2: ["CC6.7"], iso-27001-2022: ["A.8.24"], nist-csf-2.0: ["PR.DS-02"]}
+
+  # The subscription's own records
+
+  - id: AZURE-LOG-001
+    severity: MEDIUM
+    category: logging
+    title: "Activity log is not exported"
+    why: "Azure drops its entries after 90 days."
+    resource: ACCOUNT
+    provider: azure
+    where:
+      - {property: logging, is: false}
+    fix: "Add a diagnostic setting on the subscription that sends the activity log to a workspace or a storage account."
+    controls: {cis-azure-3.0.0: ["6.1.1"], pci-dss-4.0: ["10.2.1"], soc2: ["CC7.2", "CC7.3"], iso-27001-2022: ["A.8.15"], nist-csf-2.0: ["PR.PS-04"]}
+
+  - id: AZURE-LOG-002
+    severity: LOW
+    category: logging
+    title: "Activity log export leaves categories out"
+    resource: ACCOUNT
+    provider: azure
+    applies:
+      - {property: logging, is: true}
+    where:
+      - {property: azure_log_categories_off, matches: ["*"]}
+    fix: "Export the Administrative, Alert, Policy and Security categories."
+    controls: {cis-azure-3.0.0: ["6.1.2"], pci-dss-4.0: ["10.2.1"], soc2: ["CC7.2"], iso-27001-2022: ["A.8.15"], nist-csf-2.0: ["PR.PS-04"]}
+
+  - id: AZURE-LOG-003
+    severity: LOW
+    category: logging
+    title: "Sensitive changes raise no alert"
+    resource: ACCOUNT
+    provider: azure
+    where:
+      - {property: azure_unalerted_changes, matches: ["*"]}
+    fix: "Add activity log alerts with an action group for the operations listed."
+    controls: {soc2: ["CC7.2", "CC7.3"], iso-27001-2022: ["A.8.16"], nist-csf-2.0: ["DE.CM-01"]}
+
+  - id: AZURE-DEF-001
+    severity: LOW
+    category: logging
+    title: "Defender plans are on the free tier"
+    resource: ACCOUNT
+    provider: azure
+    where:
+      - {property: azure_defender_off, matches: ["*"]}
+    fix: "Turn on the Defender plans for the kinds of resource you run."
+    controls: {soc2: ["CC7.2"], iso-27001-2022: ["A.8.16"], nist-csf-2.0: ["DE.CM-01"]}

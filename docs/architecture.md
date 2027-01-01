@@ -25,7 +25,7 @@ cloud.
 | `internal/sensor` | eBPF programs, event reader, container lookup, enrichment, alerting, process kill | model, sanitize, rules, dockerapi |
 | `internal/hub` | Users, sessions, tokens, ingest checks, and the client that pushes | model, graph, sanitize |
 | `internal/notify` | Terminal, JSON, SARIF, CSV and webhook output | model, sanitize |
-| `internal/server` | REST API and dashboard | model, graph, compliance, hub, sanitize, web |
+| `internal/server` | REST API and dashboard | model, graph, compliance, hub, rules, sanitize, web |
 | `web` | The dashboard file, embedded | nothing |
 | `cmd/kestrel` | Wiring and flags | all of the above |
 
@@ -35,6 +35,10 @@ Provider packages do not import each other. There are no cloud SDKs.
 
 A test in `cmd/kestrel` reads the imports of every package and fails when one is
 not in this table.
+
+Modules from outside: `go.yaml.in/yaml/v3` (rules, compliance, kube, admission),
+`github.com/cilium/ebpf` (sensor), `modernc.org/sqlite` (graph) and
+`golang.org/x/term` (cmd, to read a password without echo).
 
 ## Sources, scans and workspaces
 
@@ -70,9 +74,11 @@ no scan. `Complete` is false when there is any warning.
 A collector may name a resource it did not read, such as the bucket in a role's
 policy. Such a node has `stub: true`. A stub never overrides a real node, a real
 node replaces it, and it is not judged by static or posture rules. A node whose id
-belongs to another source is made a stub when scans are merged, so one source can
-not describe the resources of another. Ids of the internet, CVEs, data classes,
-repositories, images, host paths and secrets are shared by all sources.
+belongs to another **kind** of source is made a stub when scans are merged, so a
+Docker host can not describe an AWS bucket. Two sources of one kind are not kept
+apart this way: two AWS accounts can describe the same resource id. Sources that do
+not trust each other belong in different workspaces. Ids of the internet, CVEs, data
+classes, repositories, images, host paths and secrets are shared by all sources.
 
 The newest scan of each source is merged with the newest of every other
 source **in the same workspace**, and only then do rules run. A workspace is a
@@ -87,7 +93,7 @@ A source not scanned for 7 days is still used, with a warning that names its age
 |---|---|
 | Network | `internet` |
 | CVE | `cve:<advisory id>` |
-| Image | `image:sha256:<manifest digest>`, or `image:id:sha256:<image id>` for one with no digest |
+| Image | `image:sha256:<manifest digest>`; `image:id:sha256:<image id>` for one with no digest; `image:ref:<reference>` for one known by its tag only, which is never scanned |
 | Data class | `data:<class>` |
 | Repository | `repo:<host/owner/name>` |
 | Docker container | `container:<full 64-hex id>` |
@@ -100,9 +106,10 @@ ARN in AWS, the lower-cased resource id in Azure, the full resource name in Goog
 Cloud (`//storage.googleapis.com/projects/_/buckets/x`), and
 `<cluster id>/<namespace>/<kind>/<name>` in Kubernetes.
 
-The first five forms are shared: any source may add them. A resource id belongs
-to the source kind in it. When scans are merged, a node or edge from a source of
-another kind can not change the properties of a node it does not own.
+The network, CVE, image, data class, repository, host path and secret forms are
+shared: any source may add them. A resource id belongs to the source kind in it.
+When scans are merged, a node or edge from a source of another kind can not change
+the properties of a node it does not own.
 
 ### Node types
 
@@ -129,7 +136,7 @@ services), `FUNCTION` (also app services), `CLUSTER`, `NAMESPACE`, `IMAGE`,
 | `CAN_ESCAPE` | a container's settings let it take over its machine | yes |
 | `CONTAINS` | account, cluster or namespace holds a resource | no |
 | `USES_IMAGE`, `BUILT_FROM` | runs an image; image comes from a repository | no |
-| `HOLDS_DATA` | a store holds data of a class; `count` | yes |
+| `HOLDS_DATA` | a store holds data of a class; `count`, `objects`, and `example`, the name of one object | yes |
 | `HAS_CVE`, `HAS_SECRET`, `MOUNTS`, `HAS_ISSUE` | weakness or evidence | no |
 | `HAS_KEY` | an identity has an access key | no |
 | `OPENS_SECRET` | a secret found in a variable or a file is for this identity | yes |
@@ -165,13 +172,16 @@ Common properties, set by every collector where they apply:
 | `admin`, `escalates` | an identity has full control; or can give itself that |
 | `mfa`, `console_access`, `external` | for identities |
 | `instance_id` | joins a machine seen by two sources: `aws:i-…`, `azure:<resource id>`, `gcp:<project>/<zone>/<name>` |
+| `scan_target`, `scan_target_at` | what Trivy can read a machine's disk from, `ebs:snap-…` or `ami:ami-…`, and when that copy was made |
+| `container_ids` | the containers of a workload that run now; joins a kernel event to it |
 | `endpoint` | joins a cluster seen by two sources: the API host in lower case |
 | `federated_subjects`, `oidc_subjects` | join a Kubernetes service account and a cloud identity |
 
 ## Links between sources
 
-`graph.Link` runs after the merge. It only adds edges and joins nodes; every rule
-is a pure function over the merged graph and has its own test.
+Linking (`internal/graph/link.go`) runs after the merge. It joins nodes, adds edges
+and settles whether a published port is reached from the internet. Rules then read
+the merged graph, and each link has its own test.
 
 | Link | How |
 |---|---|
@@ -180,6 +190,7 @@ is a pure function over the merged graph and has its own test.
 | Service account to cloud identity | `CAN_ASSUME` when a subject in `oidc_subjects` matches a pattern in `federated_subjects` **and** the account names that identity where the provider needs it to (`cloud_identity`) |
 | Workload vulnerabilities | copied from its image when the workload has no scan of its own |
 | Container on a cloud machine | a container or workload is not internet-exposed when its machines are known not to be, or its port is not in their `open_ports`; the edge from the internet is removed and `exposure_reason` says why. When a machine does let the port through, the edge gets `scope: internet`. When nothing is known about the machine it keeps `scope: network` |
+| Behind a load balancer | a container or workload that a load balancer open to the internet sends traffic to, directly or through other load balancers, gets `internet_exposed: true` and the name of the balancer in `exposure_reason`. It is never set to false this way |
 | Escape | `CAN_ESCAPE` from a privileged container, or one with a writable sensitive mount or a runtime socket, to the machine it runs on |
 | Leaked key | an access key id found in a variable, a file or code gets `OPENS_SECRET` to the identity that owns it. Only the id is compared, never the secret part |
 | Image to code | `BUILT_FROM` from the image's `org.opencontainers.image.source` label |
@@ -188,6 +199,18 @@ A subject is `<issuer> <subject>`. The issuer is the OIDC issuer without
 `https://`; `<project>.svc.id.goog` for Google; `endpoint:<API host>` for EKS Pod
 Identity. The subject is `system:serviceaccount:<namespace>:<name>`, and a pattern
 may use `*` and `?`.
+
+A published port is `address:port->port/protocol`, where both sides may be ranges of
+the same length (`0.0.0.0:5000-5010->5000-5010/udp`), or `protocol/port` for a node
+port. A range is let in when the machine's `open_ports` reach any part of it.
+
+A small scan can ask for a great many links: a thousand workloads of one image with a
+thousand vulnerabilities are a million. Published ports, vulnerabilities, service
+accounts and keys each have their own budget of 1,000,000 edges and 20,000,000
+comparisons, so that one does not starve another. What a budget leaves out is reported
+as a warning of the evaluation, which then is not complete. Vulnerabilities are linked
+for the workloads with the fewest first, and a workload gets all of them or its
+`cve_scan` stays unknown.
 
 ## Fetching
 
@@ -229,7 +252,7 @@ never its value.
 
 | Provider | Order |
 |---|---|
-| AWS | `--profile` through `aws configure export-credentials`; environment; web identity token; container endpoint; instance metadata (IMDSv2 only); then the AWS CLI |
+| AWS | `--profile` through `aws configure export-credentials`; environment; web identity token; container endpoint; instance metadata (IMDSv2 only); then the AWS CLI. A profile named in `AWS_PROFILE` comes after the web identity token |
 | Azure | environment (secret or federated token); managed identity when `--managed-identity` is given; then `az account get-access-token` |
 | Google Cloud | `GOOGLE_APPLICATION_CREDENTIALS` (service account, authorised user, external account with a file source); application default file; metadata; then `gcloud auth print-access-token` |
 | Kubernetes | `--kubeconfig`, `KUBECONFIG`, in-cluster, `~/.kube/config`; client certificate, token, token file, exec plugin |
@@ -262,9 +285,10 @@ Each provider has a pure evaluator: policies in, `CAN_ASSUME`, `CAN_READ`,
 
 `CAN_READ` edges are written per identity and store, only for identities that a
 machine, workload, function, person or outside account can hold. When one
-identity can read more than 200 stores of a type, it gets one edge to the account
-instead, with `all_of` naming the type, and path rules treat that as an edge to
-each.
+identity can read more than 200 stores of a type, and that is all of them, it gets
+one edge to the account instead, with `all_of` naming the type, and path rules
+treat that as an edge to each. Edges of one kind to an account are told apart by
+`all_of`, so there is one for each type.
 
 ## Rules
 
@@ -283,16 +307,18 @@ nothing to check are load errors.
 where:
   - {property: encrypted, is: false}
   - {property: min_tls, below: 1.2}
-  - {property: open_ports, reaches: [22, 3389]}
+  - {property: open_ports, reaches: [22, 3389], protocol: tcp}
   - {property: created_at, older_than_days: 90}
   - {property: engine, in: [mysql, postgres]}
   - {any: [{property: a, is: true}, {property: b, is: true}]}
 ```
 
-Operators: `is`, `not`, `in`, `at_least`, `below`, `contains`, `reaches`,
-`older_than_days`, `any`. All entries must hold. Each entry is **yes**, **no** or
+Operators: `is`, `not`, `in`, `matches` (patterns with `*` and `?`), `at_least`,
+`below`, `contains`, `reaches`, `older_than_days`, `known`, `any`. All entries must hold. Each entry is **yes**, **no** or
 **unknown**, and unknown is what an absent property gives. "And" is no if any part
 is no, otherwise unknown if any part is unknown. "Or" is the mirror image.
+`protocol` (`tcp` or `udp`) goes only with `reaches`. It leaves out ports open
+over the other protocol; a port with no protocol recorded still counts.
 `{property: x, known: false}` is the only way to ask for absence, and is refused
 in a posture rule.
 
@@ -342,7 +368,9 @@ or holds data is unknown until a scan of that kind has succeeded for it.
 Matching is breadth first. There is one finding for each rule and **subject**: the
 first node after the internet, the first node of a path that does not start there,
 or the step marked `subject: true`. After the subject the search does not come back
-to it or to the internet. Three passes are made: with certain edges only, then with
+to it or to the internet, except that an account may also be where the path ends:
+a value kept on an account, as in project metadata, can open that same account.
+Three passes are made: with certain edges only, then with
 edges whose policy condition has to be met (the finding is `conditional`), then
 with unknown properties, which gives a warning and no finding.
 
@@ -414,7 +442,7 @@ that went away is reported as resolved.
 ## Storage
 
 SQLite through `modernc.org/sqlite`, file mode `0600`, WAL,
-`PRAGMA user_version = 2`. Files must be regular and owned by the user; see
+`PRAGMA user_version = 3`. Files must be regular and owned by the user; see
 `internal/graph/store.go`. Open a database once per process.
 
 | Table | Holds |
@@ -424,7 +452,7 @@ SQLite through `modernc.org/sqlite`, file mode `0600`, WAL,
 | `evaluations` | workspace, time, complete, warnings, checks |
 | `findings` | rows of one evaluation |
 | `first_seen` | workspace, finding id, time |
-| `alerts` | workspace, source, time, alert; at most 100,000 |
+| `alerts` | workspace, source, time, alert; at most 100,000 of each workspace |
 | `users`, `sessions`, `tokens` | hub only; passwords and tokens as hashes |
 | `cursors` | how far each audit log has been read |
 
@@ -432,6 +460,9 @@ The newest 5 scans of each source and 20 evaluations of each workspace are kept.
 A version 1 database is changed in one transaction: each old snapshot becomes a
 scan of a Docker source, its findings an evaluation, its alerts move over.
 A newer version is refused.
+
+`kestrel forget KIND:ID` drops the scans of one source and judges the rest again. An
+evaluation with no scans at all is not complete: nothing has been scanned.
 
 ```go
 func (s *Store) SaveScan(ctx context.Context, workspace string, scan *model.Scan) error
@@ -479,6 +510,9 @@ func (s *Store) LatestEvaluation(ctx context.Context, workspace string) (*Evalua
   secret Trivy found is dropped while parsing and is in no type.
 - A target whose operating system was not recognised, not supported or past end of
   life makes the scan incomplete. A missing Trivy is a warning, not an error.
+- An image known only by a tag is not scanned, because the tag may since name
+  another image. `TRIVY_` registry logins are passed on only for the host given
+  with `--registry`.
 
 ### Kubernetes
 
@@ -516,12 +550,16 @@ A sample is held in memory and cleared after use.
   and `sys_enter_openat2`. The last three start only when a rule needs them.
 - Needs Linux 5.8 or newer with BTF, cgroup v2, and root or `CAP_BPF` and
   `CAP_PERFMON`. When one is missing, `watch` says which and stops.
+- On x86-64 the older `open` call is hooked as well. Connecting to a Unix socket is
+  judged by the file rules, so that a rule can name the Docker socket.
 - Every event has a kind, pid, ppid, uid, cgroup id and `comm[16]`, then
   `filename[256]`, or an address family, address and port. One 1 MiB ring buffer.
   Events that do not fit are counted and reported.
 - File events are filtered in the kernel by the first 16 bytes of each rule's
-  path, so that a busy container does not fill the buffer. Relative paths are
-  reported as they are given, and matched by their last part.
+  path, so that a busy container does not fill the buffer. A rule with `*` in the
+  place of a directory (`/home/*/.ssh/id_rsa`) is filtered by the part before the
+  star and by the file's name; one that begins with `*` is refused. Relative paths,
+  and paths with `..`, are passed on and judged in user space.
 - Built with `bpf2go`; the compiled object is committed. `make generate` rebuilds
   it in a container.
 - Container lookup: the cgroup id is the inode of the container's cgroup directory.
@@ -550,9 +588,11 @@ limits damage and does not prevent it.
 ## Cloud activity
 
 `kestrel watch aws|azure|gcp` reads the audit log from its cursor, every five
-minutes or once with `--once`, with ten minutes of overlap and events deduplicated
-by id. `kestrel watch kubernetes --audit-log FILE` follows an audit file. Events
-become one form:
+minutes (`--every`) or once with `--once`, with thirty minutes of overlap and events
+deduplicated by id. The first run looks back one hour. `kestrel watch kubernetes
+--audit-log FILE` reads an audit file from its start, however old its entries are,
+and then follows it, through rotation too; files that were rotated away before it
+started are not read. It needs no login to the cluster. Events become one form:
 
 ```go
 type ActivityEvent struct {
@@ -574,12 +614,15 @@ name the controls they help to judge. A control is:
 
 - **fail** when a mapped rule failed on a resource without an exception;
 - **unknown** when none failed and one could not be judged;
-- **pass** when all mapped rules judged at least one resource and passed;
+- **pass** when all mapped rules judged at least one resource and passed, where a
+  resource with an exception counts as judged but keeps the control from failing;
 - **no resources** when there was nothing to judge;
 - **not covered** when no rule is mapped.
 
 A report always starts with how many of the framework's controls Kestrel covers. A
-control marked `partial` in the catalogue shows "pass (partly checked)".
+control marked `partial` in the catalogue shows "pass (partly checked)", and so
+does one where some of the mapped rules had nothing to look at. A mapped rule that
+was not in the evaluation makes the control unknown.
 
 ## Hub
 
@@ -603,7 +646,8 @@ control marked `partial` in the catalogue shows "pass (partly checked)".
   tokens are managed only on the hub's own command line.
 - Ingest: 64 MiB compressed, 512 MiB opened, 500,000 nodes, 2,000,000 edges, types
   and properties checked against the registry, text at most 4 KiB, ids must belong
-  to the token's source kind. A time in the future is refused.
+  to the token's source kind. A time more than two minutes ahead is refused. A push
+  of alerts holds at most 8 MiB and 1,000 alerts, and a token 2,000 a minute.
 - TLS: `--tls-cert` and `--tls-key`, or `--behind-tls-proxy`. Without either the hub
   starts only on loopback.
 - The hub evaluates. A host's own findings are not taken from it.
@@ -617,8 +661,10 @@ push. A push that fails exits 2, and the local database still has the scan.
 template with the same workload facts and the posture rules marked `admission: true`.
 `--mode warn` (default) allows with warnings; `--mode deny` refuses `HIGH` and
 above. An object it can not read is allowed with a warning in `warn` and refused in
-`deny`. `kestrel admission --manifest` prints the objects to install, with
-`failurePolicy: Ignore` and `kube-system` left out.
+`deny`. An update is refused only for what it makes worse. `kestrel admission
+--manifest --image IMAGE` prints the objects to install, with `failurePolicy:
+Ignore` and `kube-system` and its own namespace left out. The manifest holds the
+private key of the webhook's certificate, which lasts one year.
 
 ## Output
 
@@ -639,18 +685,27 @@ above. An object it can not read is allowed with a warning in `warn` and refused
 | `kestrel scan kubernetes\|aws\|azure\|gcp` | a cluster or a cloud |
 | `kestrel scan code DIR`, `kestrel scan image REF` | a repository or an image |
 | `kestrel findings` | the newest evaluation again, with filters |
-| `kestrel report --framework NAME` | a compliance report |
+| `kestrel report --framework NAME` | a compliance report; `--list` names the frameworks |
+| `kestrel forget KIND:ID` | drop the scans of one source |
 | `kestrel watch` | kernel events (Linux, root) |
 | `kestrel watch aws\|azure\|gcp\|kubernetes` | audit events |
 | `kestrel serve [--hub]` | the dashboard |
 | `kestrel user`, `kestrel token` | hub accounts |
-| `kestrel admission` | the webhook |
+| `kestrel admission`, `kestrel admission --manifest` | the webhook, and what installs it |
 | `kestrel permissions PROVIDER` | the smallest read-only role |
 | `kestrel rules [--check FILE]` | list or check rules |
 
 A scan prints the findings that touch what it scanned and one line about the rest.
 Exit codes of `scan`: 0 complete and nothing found, 1 findings, 2 error, 3
-incomplete and nothing found. `--fail-on SEVERITY` sets what counts as found.
+incomplete and nothing found. `--fail-on SEVERITY` sets what counts as found
+(default LOW). `findings` uses the same codes; `report` exits 0 when it was written;
+`watch --once` exits 1 when it raised an alert and 3 when it could not read
+everything. When several accounts are scanned and one fails, the others are still
+saved and shown, and the command exits 2.
+
+`--all-subscriptions` (Azure) and `--all-projects` (Google Cloud) scan every one the
+login can see. `findings`, `report` and `forget` take `--workspace` for a hub's
+database. `--registry HOST` says which registry the `TRIVY_` logins are for.
 
 `--db` defaults to `./kestrel.db`. Secrets are taken from the environment or a file,
 never from a flag's value.

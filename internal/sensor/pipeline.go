@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -49,10 +51,13 @@ type counters struct {
 	queueDropped atomic.Uint64
 	sendFailed   atomic.Uint64
 	saveFailed   atomic.Uint64
+	killed       atomic.Uint64
+	notKilled    atomic.Uint64
 }
 
-// summary describes what was not delivered, "" when nothing was lost.
-func (c *counters) summary(lost uint64) string {
+// summary describes what was not delivered and what was killed, "" when there is
+// nothing to say.
+func (c *counters) summary(lost, unreadable uint64) string {
 	var parts []string
 	add := func(n uint64, what string) {
 		if n > 0 {
@@ -60,6 +65,7 @@ func (c *counters) summary(lost uint64) string {
 		}
 	}
 	add(lost, "kernel events lost")
+	add(unreadable, "paths or addresses the kernel could not read")
 	add(c.suppressed.Load(), "repeat alerts suppressed")
 	add(c.healthchecks.Load(), "healthcheck starts not reported")
 	add(c.limited.Load(), "alerts over the rate limit not reported")
@@ -67,6 +73,8 @@ func (c *counters) summary(lost uint64) string {
 	add(c.queueDropped.Load(), "notifications dropped because a queue was full")
 	add(c.sendFailed.Load(), "notifications failed")
 	add(c.saveFailed.Load(), "alerts not saved")
+	add(c.killed.Load(), "processes killed")
+	add(c.notKilled.Load(), "processes that were to be killed and were not")
 	return strings.Join(parts, ", ")
 }
 
@@ -150,7 +158,9 @@ func (n *names) get(ctx context.Context, id string) containerInfo {
 	return info
 }
 
-type repeatKey struct{ rule, container, filename string }
+// What was done is part of what repeats: a process killed after one that had
+// already ended is news.
+type repeatKey struct{ rule, container, subject, action string }
 
 type startKey struct{ container, filename string }
 
@@ -172,14 +182,42 @@ type pipeline struct {
 	counters       *counters
 	log            *logger
 	now            func() time.Time
+	killer         *killer                 // nil when no rule is named
+	self           uint32                  // Kestrel's own pid, whose events are left out
 	recent         map[repeatKey]time.Time // when an alert was raised
 	started        map[startKey]time.Time  // when a matching program last started
 	rates          map[rateKey]rate        // alerts raised in the current window
 }
 
-func (p *pipeline) handle(ctx context.Context, ev model.RuntimeEvent) {
-	// Rules first: most program starts match none and need no lookup.
-	matched := p.rules.Match(ev)
+// subject is what an event is about: the program, the file or the address.
+func subject(ev model.RuntimeEvent) string {
+	if ev.Kind == model.EventConnect {
+		return net.JoinHostPort(ev.Address, strconv.Itoa(int(ev.Port)))
+	}
+	return ev.Filename
+}
+
+// describe says what happened, with every string the process chose cleaned.
+func describe(ev kernelEvent, where string) string {
+	what, comm, where := sanitize.Text(subject(ev.RuntimeEvent), 256), sanitize.Text(ev.Comm, 16), sanitize.Text(where, 128)
+	switch {
+	case ev.socket:
+		return fmt.Sprintf("socket %s opened by %s in %s", what, comm, where)
+	case ev.Kind == model.EventFile:
+		return fmt.Sprintf("%s opened by %s in %s", what, comm, where)
+	case ev.Kind == model.EventConnect:
+		return fmt.Sprintf("connection to %s by %s in %s", what, comm, where)
+	}
+	return fmt.Sprintf("%s in %s", what, where)
+}
+
+func (p *pipeline) handle(ctx context.Context, ev kernelEvent) {
+	// What Kestrel opens and connects to itself is not news.
+	if p.self != 0 && ev.nsPID == p.self {
+		return
+	}
+	// Rules first: most events match none and need no lookup.
+	matched := p.rules.Match(ev.RuntimeEvent)
 	if len(matched) == 0 {
 		return
 	}
@@ -190,10 +228,35 @@ func (p *pipeline) handle(ctx context.Context, ev model.RuntimeEvent) {
 	if id == "" && p.containersOnly {
 		return
 	}
-	gap, seenBefore := p.since(startKey{id, ev.Filename})
+
+	// Docker runs healthchecks, so only program starts can be theirs.
+	healthcheck, scheduled := false, false
+	if (ev.Kind == "" || ev.Kind == model.EventExec) && id != "" {
+		gap, seenBefore := p.since(startKey{id, ev.Filename})
+		info := p.names.get(ctx, id)
+		healthcheck = info.health.runs(ev.Filename)
+		scheduled = healthcheck && seenBefore && info.health.onSchedule(gap)
+	}
+
+	// Killing comes before everything that limits alerts: a repeat that is not
+	// reported still has to be stopped. A start that is taken for the
+	// healthcheck's is left to run, or the container would be found unhealthy.
+	action := ""
+	if p.killer != nil && !scheduled && p.killer.wants(matched) {
+		action = p.killer.kill(ev, id)
+		switch action {
+		case ActionKilled:
+			p.counters.killed.Add(1)
+		case ActionGone:
+		default:
+			p.counters.notKilled.Add(1)
+		}
+	}
+
+	what := subject(ev.RuntimeEvent)
 	var fresh []rules.RuntimeRule
 	for _, r := range matched {
-		if p.repeated(repeatKey{r.ID, id, ev.Filename}) {
+		if p.repeated(repeatKey{r.ID, id, what, action}) {
 			p.counters.suppressed.Add(1)
 			continue
 		}
@@ -207,16 +270,18 @@ func (p *pipeline) handle(ctx context.Context, ev model.RuntimeEvent) {
 	radius := []string{}
 	note := ""
 	if id != "" {
-		info := p.names.get(ctx, id)
-		if info.health.runs(ev.Filename) {
-			if seenBefore && info.health.onSchedule(gap) {
-				p.counters.healthchecks.Add(1)
-				return
-			}
+		if scheduled {
+			p.counters.healthchecks.Add(1)
+			return
+		}
+		if healthcheck {
 			note = " (its healthcheck runs this too; starts on the healthcheck's schedule are counted, not reported)"
 		}
 		ev.ContainerID = id
-		ev.ContainerName = info.name
+		ev.ContainerName = p.names.get(ctx, id).name
+		if ev.ContainerName == "" {
+			ev.ContainerName = p.enricher.name(id)
+		}
 		where = ev.ContainerName
 		if where == "" {
 			where = model.ShortID(id)
@@ -224,7 +289,7 @@ func (p *pipeline) handle(ctx context.Context, ev model.RuntimeEvent) {
 		radius = p.enricher.radius(id)
 	}
 	for _, r := range fresh {
-		p.remember(repeatKey{r.ID, id, ev.Filename})
+		p.remember(repeatKey{r.ID, id, what, action})
 		if ok, first := p.allow(rateKey{r.ID, id}); !ok {
 			p.counters.limited.Add(1)
 			if first {
@@ -234,11 +299,11 @@ func (p *pipeline) handle(ctx context.Context, ev model.RuntimeEvent) {
 			continue
 		}
 		alert := model.EnrichedAlert{
-			RuleID:   r.ID,
-			Severity: r.Severity,
-			Message: fmt.Sprintf("%s: %s in %s%s", r.Title,
-				sanitize.Text(ev.Filename, 256), sanitize.Text(where, 128), note),
-			Event:       ev,
+			RuleID:      r.ID,
+			Severity:    r.Severity,
+			Message:     fmt.Sprintf("%s: %s%s", r.Title, describe(ev, where), note),
+			Event:       ev.RuntimeEvent,
+			Action:      action,
 			BlastRadius: radius,
 		}
 		// Saved even while shutting down.

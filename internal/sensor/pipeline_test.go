@@ -1,10 +1,12 @@
 package sensor
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -73,44 +75,46 @@ func newPipeline(t *testing.T, containersOnly bool) (*pipeline, *memoryStore, *t
 	return p, store, &now
 }
 
-func event(cgroup uint64, filename string) model.RuntimeEvent {
-	return model.RuntimeEvent{CgroupID: cgroup, Filename: filename, Comm: filename[strings.LastIndex(filename, "/")+1:]}
+// event is a program start.
+func event(cgroup uint64, filename string) kernelEvent {
+	return kernelEvent{RuntimeEvent: model.RuntimeEvent{
+		CgroupID: cgroup, Filename: filename, Comm: filename[strings.LastIndex(filename, "/")+1:]}}
 }
 
 func TestPipeline(t *testing.T) {
 	tests := []struct {
 		name           string
 		containersOnly bool
-		events         []model.RuntimeEvent
+		events         []kernelEvent
 		wantContainers []string
 		wantRadius     []string // of the first alert
 		unidentified   uint64
 		suppressed     uint64
 	}{
-		{name: "no rule", containersOnly: true, events: []model.RuntimeEvent{event(cgroupA, "/bin/ls")}},
+		{name: "no rule", containersOnly: true, events: []kernelEvent{event(cgroupA, "/bin/ls")}},
 		{
 			name: "container", containersOnly: true,
-			events:         []model.RuntimeEvent{event(cgroupA, "/bin/sh")},
+			events:         []kernelEvent{event(cgroupA, "/bin/sh")},
 			wantContainers: []string{idA}, wantRadius: []string{TagRoot},
 		},
 		{
 			name: "container not in the scan", containersOnly: true,
-			events:         []model.RuntimeEvent{event(cgroupB, "/bin/sh")},
+			events:         []kernelEvent{event(cgroupB, "/bin/sh")},
 			wantContainers: []string{idB}, wantRadius: []string{TagNotScanned},
 		},
 		{
 			name: "host and unknown are left out", containersOnly: true,
-			events:       []model.RuntimeEvent{event(cgroupH, "/bin/sh"), event(99, "/bin/sh")},
+			events:       []kernelEvent{event(cgroupH, "/bin/sh"), event(99, "/bin/sh")},
 			unidentified: 1,
 		},
 		{
 			name:           "host kept",
-			events:         []model.RuntimeEvent{event(cgroupH, "/bin/sh")},
+			events:         []kernelEvent{event(cgroupH, "/bin/sh")},
 			wantContainers: []string{""}, wantRadius: []string{},
 		},
 		{
 			name: "repeats", containersOnly: true,
-			events: []model.RuntimeEvent{
+			events: []kernelEvent{
 				event(cgroupA, "/bin/sh"), event(cgroupA, "/bin/sh"),
 				event(cgroupB, "/bin/sh"), event(cgroupA, "/bin/bash"),
 			},
@@ -185,8 +189,8 @@ func TestSlowNotifierDoesNotStall(t *testing.T) {
 	if p.counters.queueDropped.Load() == 0 {
 		t.Error("no drop was counted")
 	}
-	if !strings.Contains(p.counters.summary(3), "3 kernel events lost") {
-		t.Errorf("summary = %q", p.counters.summary(3))
+	if !strings.Contains(p.counters.summary(3, 0), "3 kernel events lost") {
+		t.Errorf("summary = %q", p.counters.summary(3, 0))
 	}
 	close(n.release)
 	s.close()
@@ -257,5 +261,201 @@ func TestNewNamesDoNotFloodAlerts(t *testing.T) {
 	*now = now.Add(rateWindow)
 	if start(cgroupA, "/bin/sh") != 1 {
 		t.Error("the limit did not end")
+	}
+}
+
+func connectEvent(cgroup uint64, comm, address string, port uint16) kernelEvent {
+	return kernelEvent{RuntimeEvent: model.RuntimeEvent{
+		Kind: model.EventConnect, CgroupID: cgroup, Comm: comm, Address: address, Port: port}}
+}
+
+func fileEvent(cgroup uint64, comm, path string) kernelEvent {
+	return kernelEvent{RuntimeEvent: model.RuntimeEvent{Kind: model.EventFile, CgroupID: cgroup, Comm: comm, Filename: path}}
+}
+
+func TestConnectAndFileAlerts(t *testing.T) {
+	p, store, _ := newPipeline(t, true)
+	socket := fileEvent(cgroupA, "curl", "/run/docker.sock")
+	socket.socket = true
+	for _, ev := range []kernelEvent{
+		connectEvent(cgroupA, "curl", "169.254.169.254", 80),
+		connectEvent(cgroupA, "curl", "169.254.169.254", 80), // a repeat
+		connectEvent(cgroupA, "curl", "fd00:ec2::254", 80),   // another address
+		fileEvent(cgroupA, "cat", "/etc/shadow"),
+		fileEvent(cgroupA, "cat", "/etc/gshadow"), // another file of the same rule
+		fileEvent(cgroupA, "cat", "/etc/shadow"),
+		socket,
+	} {
+		p.handle(context.Background(), ev)
+	}
+	var got []string
+	for _, a := range store.alerts {
+		got = append(got, a.Message)
+	}
+	want := []string{
+		"Cloud instance metadata asked by a shell or download tool: connection to 169.254.169.254:80 by curl in web?[31m",
+		"Cloud instance metadata asked by a shell or download tool: connection to [fd00:ec2::254]:80 by curl in web?[31m",
+		"Password hash file opened: /etc/shadow opened by cat in web?[31m",
+		"Password hash file opened: /etc/gshadow opened by cat in web?[31m",
+		"Container runtime socket used from a container: socket /run/docker.sock opened by curl in web?[31m",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("messages:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if n := p.counters.suppressed.Load(); n != 2 {
+		t.Errorf("suppressed %d, want 2", n)
+	}
+}
+
+func TestOwnEventsAreLeftOut(t *testing.T) {
+	p, store, _ := newPipeline(t, false)
+	p.self = 77
+	ev := fileEvent(cgroupA, "kestrel", "/etc/shadow")
+	ev.nsPID = 77
+	p.handle(context.Background(), ev)
+	if len(store.alerts) != 0 {
+		t.Errorf("raised %d alerts about itself", len(store.alerts))
+	}
+}
+
+func TestWorkloadNameWithoutDocker(t *testing.T) {
+	p, store, _ := newPipeline(t, true)
+	p.names = &names{}
+	p.enricher.names = map[string]string{idA: "shop/api"}
+	p.handle(context.Background(), event(cgroupA, "/bin/sh"))
+	if len(store.alerts) != 1 || store.alerts[0].Event.ContainerName != "shop/api" {
+		t.Errorf("alerts = %+v", store.alerts)
+	}
+}
+
+// withKill names a rule of the pipeline and counts what would be signalled.
+func withKill(t *testing.T, p *pipeline, ids ...string) func(cgroup uint64, file string) (kernelEvent, *fakeProcess) {
+	w := newWorld(t)
+	held := &fakeProcess{}
+	p.killer = &killer{rules: map[string]bool{}, procRoot: w.proc, cgroupRoot: w.cgroup, selfPID: selfPID,
+		open: func(int) (process, error) { return held, nil }}
+	for _, id := range ids {
+		p.killer.rules[id] = true
+	}
+	p.resolve = func(cgroup uint64, _ uint32) (string, bool) {
+		switch cgroup {
+		case w.cgroupID:
+			return idA, true
+		case cgroupH:
+			return "", true
+		}
+		return "", false
+	}
+	return func(cgroup uint64, file string) (kernelEvent, *fakeProcess) {
+		ev := event(cgroup, file)
+		if cgroup == 0 {
+			ev.CgroupID = w.cgroupID
+		}
+		ev.PID, ev.nsPID, ev.start = 4000, targetPID, startNS
+		return ev, held
+	}
+}
+
+func TestPipelineKills(t *testing.T) {
+	p, store, now := newPipeline(t, false)
+	start := withKill(t, p, "RT-001")
+	run := func(cgroup uint64, file string) (signals int, action string) {
+		ev, held := start(cgroup, file)
+		before, alerts := held.killed, len(store.alerts)
+		p.handle(context.Background(), ev)
+		if len(store.alerts) > alerts {
+			action = store.alerts[len(store.alerts)-1].Action
+		}
+		return held.killed - before, action
+	}
+	check := func(name string, cgroup uint64, file string, signals int, action string) {
+		t.Helper()
+		if s, a := run(cgroup, file); s != signals || a != action {
+			t.Errorf("%s: %d signals and action %q, want %d and %q", name, s, a, signals, action)
+		}
+	}
+	check("named rule", 0, "/bin/sh", 1, "killed")
+	check("a repeat is killed although it is not reported", 0, "/bin/sh", 1, "")
+	check("a rule that was not named", 0, "/usr/bin/curl", 0, "")
+	check("outside a container", cgroupH, "/bin/sh", 0, "not killed: the process is not in an identified container")
+	check("unknown cgroup", 99, "/bin/bash", 0, "not killed: the process is not in an identified container")
+	for range 2 * maxPerWindow {
+		*now = now.Add(repeatWindow / 100)
+		run(0, "/bin/zsh")
+	}
+	if got := p.counters.killed.Load(); got != 2+2*maxPerWindow {
+		t.Errorf("killed %d", got)
+	}
+	if got := p.counters.summary(0, 0); !strings.Contains(got, "processes killed") ||
+		!strings.Contains(got, "2 processes that were to be killed and were not") {
+		t.Errorf("summary = %q", got)
+	}
+
+	// The same program again, this time gone before it could be killed, and
+	// then killed: each outcome is reported once.
+	ev, held := start(0, "/bin/ash")
+	for _, step := range []struct {
+		err  error
+		want string
+	}{{errGone, "gone"}, {nil, "killed"}, {nil, ""}} {
+		held.err = step.err
+		before := len(store.alerts)
+		*now = now.Add(time.Millisecond)
+		p.counters = &counters{}
+		p.rates = nil
+		p.handle(context.Background(), ev)
+		got := ""
+		if len(store.alerts) > before {
+			got = store.alerts[len(store.alerts)-1].Action
+		}
+		if got != step.want {
+			t.Errorf("alert with action %q, want %q", got, step.want)
+		}
+	}
+
+	// Without a rule named for it, nothing is ever signalled.
+	p.killer.rules = map[string]bool{}
+	check("no rules named", 0, "/bin/dash", 0, "")
+}
+
+func TestScheduledHealthchecksAreNotKilled(t *testing.T) {
+	p, _, now := newPipeline(t, false)
+	p.names = &names{lookup: func(context.Context, string) (containerInfo, error) {
+		return containerInfo{name: "web", health: newHealthcheck([]string{"CMD-SHELL", "true"}, 30*time.Second)}, nil
+	}}
+	start := withKill(t, p, "RT-001")
+	signals := func() int {
+		ev, held := start(0, "/bin/sh")
+		before := held.killed
+		p.handle(context.Background(), ev)
+		return held.killed - before
+	}
+	// The first cannot be told from any other shell.
+	if signals() != 1 {
+		t.Error("the first shell was left to run")
+	}
+	*now = now.Add(30 * time.Second)
+	if signals() != 0 {
+		t.Error("a start on the healthcheck's schedule was killed")
+	}
+	*now = now.Add(5 * time.Second)
+	if signals() != 1 {
+		t.Error("a shell between two healthchecks was left to run")
+	}
+}
+
+type brokenNotifier struct{ blockedNotifier }
+
+func (brokenNotifier) SendAlert(context.Context, model.EnrichedAlert) error {
+	return errors.New("no\x1b[2J")
+}
+
+func TestSendErrorsAreCleaned(t *testing.T) {
+	var b bytes.Buffer
+	s := startSender(brokenNotifier{}, &counters{}, &logger{w: &b})
+	s.queue <- model.EnrichedAlert{}
+	s.close()
+	if !strings.Contains(b.String(), "no?[2J") {
+		t.Errorf("log = %q", b.String())
 	}
 }

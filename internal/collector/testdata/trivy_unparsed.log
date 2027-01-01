@@ -1,0 +1,5 @@
+2026-12-30T22:30:04Z	DEBUG	[analyzer] Analysis error	err="unable to parse Pipfile.lock: failed to parse app/Pipfile.lock: failed to parse app/Pipfile.lock: failed to decode Pipenv.lock: jsontext: invalid character '<' at start of value"
+2026-12-30T22:30:04Z	DEBUG	[analyzer] Analysis error	err="svc/pom.xml parse error: failed to parse svc/pom.xml: failed to parse svc/pom.xml: failed to parse POM: xml decode error: XML syntax error on line 1: expected element name after <"
+2026-12-30T22:30:04Z	WARN	[uv] Failed to parse uv lockfile	err="failed to parse py/uv.lock: failed to decode uv lock file: toml: line 1: expected '.' or '=', but got '<' instead"
+2026-12-30T22:30:04Z	WARN	[pip] Unable to parse METADATA file	file_path="venv/METADATA" err="malformed MIME header line"
+2026-12-30T22:30:04Z	WARN	[dpkg] Parse error	file_path="var/lib/dpkg/status" err="malformed MIME header line"

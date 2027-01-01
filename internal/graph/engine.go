@@ -14,9 +14,10 @@ import (
 type edgeKey struct {
 	from, to string
 	typ      model.EdgeType
-	// One image can hold the same CVE in several packages, and one container can
-	// mount the same host path at several targets.
-	pkg, version, target string
+	// One image can hold the same CVE in several packages, one container can mount
+	// the same host path at several targets, and one identity can have a right on
+	// several types of resource of an account.
+	pkg, version, target, allOf string
 }
 
 func keyOf(e model.Edge) edgeKey {
@@ -25,6 +26,7 @@ func keyOf(e model.Edge) edgeKey {
 		pkg:     model.String(e.Properties, model.PropPackage),
 		version: model.String(e.Properties, model.PropVersion),
 		target:  model.String(e.Properties, model.PropTarget),
+		allOf:   model.String(e.Properties, model.PropAllOf),
 	}
 }
 
@@ -36,25 +38,27 @@ func compareKeys(a, b edgeKey) int {
 		cmp.Compare(a.pkg, b.pkg),
 		cmp.Compare(a.version, b.version),
 		cmp.Compare(a.target, b.target),
+		cmp.Compare(a.allOf, b.allOf),
 	)
 }
 
 // Graph is a directed graph. It is not safe for concurrent use.
 type Graph struct {
-	nodes  map[string]model.Node
-	source map[string]string // node id to the key of the source that read it
-	edges  map[edgeKey]model.Edge
-	out    adjacency
-	in     adjacency
+	nodes   map[string]model.Node
+	readers map[string][]string // node id to the keys of the sources that read it
+	edges   map[edgeKey]model.Edge
+	out     adjacency
+	in      adjacency
+	limits  []string // what linking left out, in words
 }
 
 func New() *Graph {
 	return &Graph{
-		nodes:  map[string]model.Node{},
-		source: map[string]string{},
-		edges:  map[edgeKey]model.Edge{},
-		out:    newAdjacency(),
-		in:     newAdjacency(),
+		nodes:   map[string]model.Node{},
+		readers: map[string][]string{},
+		edges:   map[edgeKey]model.Edge{},
+		out:     newAdjacency(),
+		in:      newAdjacency(),
 	}
 }
 
@@ -74,13 +78,16 @@ func (a adjacency) add(id string, k edgeKey) {
 	a.dirty[id] = true
 }
 
-func (a adjacency) remove(id string, k edgeKey) {
-	a.keys[id] = slices.DeleteFunc(a.keys[id], func(o edgeKey) bool { return o == k })
-}
-
-func (a adjacency) at(id string) []edgeKey {
+// at returns the edges at a node that are still in the graph. An edge that was
+// removed stays in the list until then, which keeps removing many of them cheap.
+func (a adjacency) at(id string, edges map[edgeKey]model.Edge) []edgeKey {
 	if a.dirty[id] {
-		slices.SortFunc(a.keys[id], compareKeys)
+		keys := slices.DeleteFunc(a.keys[id], func(k edgeKey) bool {
+			_, ok := edges[k]
+			return !ok
+		})
+		slices.SortFunc(keys, compareKeys)
+		a.keys[id] = slices.Compact(keys)
 		delete(a.dirty, id)
 	}
 	return a.keys[id]
@@ -98,22 +105,31 @@ func (g *Graph) addNode(n model.Node, source string) {
 	case !ok, isStub(old) && !isStub(n):
 		n.Properties = maps.Clone(n.Properties)
 		g.nodes[n.ID] = n
-		g.source[n.ID] = source
+		g.readers[n.ID] = []string{source}
 	case isStub(n):
 	default:
 		old.Type = cmp.Or(old.Type, n.Type)
 		old.Label = cmp.Or(old.Label, n.Label)
 		old.Properties = merge(old.Properties, n.Properties)
 		g.nodes[n.ID] = old
+		g.addReaders(n.ID, source)
 	}
 }
 
-// AddEdge adds an edge, or merges it into the same edge added before.
+func (g *Graph) addReaders(id string, sources ...string) {
+	for _, s := range sources {
+		if !slices.Contains(g.readers[id], s) {
+			g.readers[id] = append(g.readers[id], s)
+		}
+	}
+}
+
+// AddEdge adds an edge, or merges it into the same edge added before. Edges may
+// share their properties, so those are copied before they change.
 func (g *Graph) AddEdge(e model.Edge) {
 	k := keyOf(e)
 	old, ok := g.edges[k]
 	if !ok {
-		e.Properties = maps.Clone(e.Properties)
 		g.edges[k] = e
 		g.out.add(e.From, k)
 		g.in.add(e.To, k)
@@ -121,7 +137,7 @@ func (g *Graph) AddEdge(e model.Edge) {
 	}
 	// Two ways to the same right: one without a condition is enough.
 	free := !model.Bool(old.Properties, model.PropConditional) || !model.Bool(e.Properties, model.PropConditional)
-	old.Properties = merge(old.Properties, e.Properties)
+	old.Properties = merge(maps.Clone(old.Properties), e.Properties)
 	if free {
 		delete(old.Properties, model.PropConditional)
 		delete(old.Properties, model.PropCondition)
@@ -134,8 +150,8 @@ func (g *Graph) removeEdge(k edgeKey) {
 		return
 	}
 	delete(g.edges, k)
-	g.out.remove(k.from, k)
-	g.in.remove(k.to, k)
+	g.out.dirty[k.from] = true
+	g.in.dirty[k.to] = true
 }
 
 // set changes one property of a node that is in the graph.
@@ -159,9 +175,13 @@ func (g *Graph) join(keep, drop string) {
 	if keep == drop || !okKeep || !okDrop {
 		return
 	}
-	if isStub(k) && !isStub(d) {
+	switch {
+	case isStub(d):
+	case isStub(k):
 		delete(k.Properties, model.PropStub)
-		g.source[keep] = g.source[drop]
+		g.readers[keep] = g.readers[drop]
+	default:
+		g.addReaders(keep, g.readers[drop]...)
 	}
 	if k.Properties == nil {
 		k.Properties = map[string]any{}
@@ -185,7 +205,7 @@ func (g *Graph) join(keep, drop string) {
 		}
 	}
 	delete(g.nodes, drop)
-	delete(g.source, drop)
+	delete(g.readers, drop)
 }
 
 // merge lets later values win, except that a severity never drops, a path once
@@ -253,12 +273,12 @@ func (g *Graph) Edges() []model.Edge {
 // Out returns the edges leaving a node, sorted by destination. With types given,
 // only edges of those types are returned.
 func (g *Graph) Out(id string, types ...model.EdgeType) []model.Edge {
-	return g.pick(g.out.at(id), types)
+	return g.pick(g.out.at(id, g.edges), types)
 }
 
 // In returns the edges that lead to a node, sorted by where they start.
 func (g *Graph) In(id string, types ...model.EdgeType) []model.Edge {
-	return g.pick(g.in.at(id), types)
+	return g.pick(g.in.at(id, g.edges), types)
 }
 
 func (g *Graph) pick(keys []edgeKey, types []model.EdgeType) []model.Edge {
@@ -271,8 +291,22 @@ func (g *Graph) pick(keys []edgeKey, types []model.EdgeType) []model.Edge {
 	return out
 }
 
-// Source returns the key of the source that read a node, or "".
-func (g *Graph) Source(id string) string { return g.source[id] }
+// Source returns the key of the source that read a node first, or "".
+func (g *Graph) Source(id string) string {
+	if r := g.readers[id]; len(r) > 0 {
+		return r[0]
+	}
+	return ""
+}
+
+// Touches reports whether a finding is about something the source read: the
+// resource to fix or a step of the path. What many sources share, such as the
+// internet or a vulnerability, says nothing about the source.
+func (g *Graph) Touches(f model.Finding, source string) bool {
+	return slices.ContainsFunc(append([]string{f.Resource}, f.Path...), func(id string) bool {
+		return model.ResourceKind(id) != "" && slices.Contains(g.readers[id], source)
+	})
+}
 
 // Label returns what to call a node.
 func (g *Graph) Label(id string) string {

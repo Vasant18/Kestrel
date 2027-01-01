@@ -1,0 +1,12 @@
+# What the webhook warns about, and in deny mode refuses.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: admission-bad
+  namespace: shop
+spec:
+  containers:
+    - name: c
+      image: busybox:1.37
+      command: [sleep, "3600"]
+      securityContext: {privileged: true}

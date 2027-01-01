@@ -120,3 +120,41 @@ func TestReadable(t *testing.T) {
 		t.Error("text and binary are not told apart")
 	}
 }
+
+// A column is often named with more than the word itself.
+func TestSampleColumnNames(t *testing.T) {
+	numbers := "\n1,212-45-6789\n2,313-54-9876\n3,415-23-1234\n4,516-78-4321\n"
+	for header, want := range map[string]bool{
+		"ssn": true, "SSN": true, "customer_ssn": true, "userSsn": true, "userSSN": true, "employee_social_security": true,
+		"employeeSocialSecurityNumber": true, "SSNumber": true, "ssn_hash": true, "SSNValue": true, "ssn2": true, "addr2Ssn": true,
+		"social-security": true, "Social Security": true,
+		// The letters are there and the word is not.
+		"classname": false, "className": false, "passname": false, "passName": false, "mission": false, "lesson": false,
+		"associal_security": false,
+	} {
+		got := Sample([]byte("id," + header + numbers))
+		if (len(got) == 1 && got[0].Class == SSN) != want {
+			t.Errorf("column %q: %v, want found %v", header, got, want)
+		}
+	}
+
+	phones := repeat(10, func(i int) string { return fmt.Sprintf("212-555-01%02d", i) })
+	for header, want := range map[string]bool{
+		"phone": true, "home_phone": true, "homePhone": true, "telephone": true, "tel": true, "customer_tel": true,
+		"userTel": true, "tel2": true, "TEL_NO": true, "mobile": true, "user_mobile": true, "userMobile": true,
+		"mobileNumber": true, "cell": true, "cell_number": true, "cellPhone": true, "home_cell": true, "cellular": true,
+		"hotel": false, "intel": false, "excel": false, "cancellation": false, "miscellaneous": false, "automobile": false,
+	} {
+		got := Sample([]byte(header + "\n" + phones))
+		if (len(got) == 1 && got[0].Class == Phone) != want {
+			t.Errorf("column %q: %v, want found %v", header, got, want)
+		}
+	}
+
+	codes := "\nE11.9\nI10.0\nJ45.909\nF32.1\nM54.5\n"
+	for _, header := range []string{"icd10", "icd_10", "icdCode10 icd-10", "patient_code", "primaryDiagnosis"} {
+		if got := Sample([]byte(header + codes)); len(got) != 1 || got[0].Class != HealthCode {
+			t.Errorf("column %q: %v", header, got)
+		}
+	}
+}

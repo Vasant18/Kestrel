@@ -6,6 +6,7 @@ static_rules:
       internet_exposed: true
       is_root: true
       min_cve_severity: CRITICAL
+    fix: "Update the image to fixed packages, run it as a user other than root, and publish the port only where it is needed."
 
   - id: TOXIC-002
     severity: CRITICAL
@@ -13,6 +14,7 @@ static_rules:
     conditions:
       internet_exposed: true
       sensitive_mount: true
+    fix: "Remove the mount of the host path, or publish the port only where it is needed."
 
   - id: TOXIC-003
     severity: HIGH
@@ -20,6 +22,7 @@ static_rules:
     conditions:
       internet_exposed: true
       has_secret: true
+    fix: "Give the secret to the container as a file at run time instead of a variable, and change the secret."
 
   - id: TOXIC-004
     severity: CRITICAL
@@ -27,6 +30,7 @@ static_rules:
     conditions:
       internet_exposed: true
       privileged: true
+    fix: "Remove the privileged flag and add only the capabilities the program needs."
 
 runtime_rules:
   - id: RT-001

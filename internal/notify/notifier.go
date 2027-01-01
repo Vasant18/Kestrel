@@ -1,5 +1,5 @@
-// Package notify writes findings and alerts to a terminal, to JSON and SARIF,
-// and to webhooks. Names, paths and messages are treated as hostile.
+// Package notify writes findings and alerts to a terminal, to JSON, SARIF and
+// CSV, and to webhooks. Names, paths and messages are treated as hostile.
 package notify
 
 import (
@@ -18,6 +18,7 @@ var (
 	_ model.Notifier = (*Terminal)(nil)
 	_ model.Notifier = (*JSON)(nil)
 	_ model.Notifier = (*SARIF)(nil)
+	_ model.Notifier = (*CSV)(nil)
 	_ model.Notifier = (*Webhook)(nil)
 )
 
@@ -31,14 +32,18 @@ const (
 
 func clean(s string, max int) string { return sanitize.Text(s, max) }
 
-// summary is "2 findings (1 critical, 1 high)".
+// summary is "2 findings (1 critical, 1 high)". Accepted findings do not count.
 func summary(findings []model.Finding) string {
-	if len(findings) == 0 {
-		return "0 findings"
-	}
 	count := map[int]int{}
+	open := 0
 	for _, f := range findings {
-		count[model.SeverityRank(f.Severity)]++
+		if f.Accepted == "" {
+			count[model.SeverityRank(f.Severity)]++
+			open++
+		}
+	}
+	if open == 0 {
+		return "0 findings"
 	}
 	var parts []string
 	for rank, name := range []string{"unknown", "low", "medium", "high", "critical"} {
@@ -47,10 +52,10 @@ func summary(findings []model.Finding) string {
 		}
 	}
 	noun := "findings"
-	if len(findings) == 1 {
+	if open == 1 {
 		noun = "finding"
 	}
-	return fmt.Sprintf("%d %s (%s)", len(findings), noun, strings.Join(parts, ", "))
+	return fmt.Sprintf("%d %s (%s)", open, noun, strings.Join(parts, ", "))
 }
 
 type findingsDocument struct {

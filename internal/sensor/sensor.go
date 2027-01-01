@@ -2,7 +2,9 @@ package sensor
 
 import (
 	"errors"
+	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,6 +20,9 @@ type Options struct {
 	ContainersOnly bool
 	DockerHost     string    // "" for DOCKER_HOST, then the default socket
 	Log            io.Writer // status and warnings; nil for standard error
+	// KillRules are the ids of runtime rules whose matches are killed, when
+	// the process is in a container. Empty: nothing is ever killed.
+	KillRules []string
 }
 
 func (o *Options) check() error {
@@ -27,7 +32,13 @@ func (o *Options) check() error {
 	if o.Store == nil {
 		return errors.New("watch: no store")
 	}
-	return nil
+	for _, id := range o.KillRules {
+		if !slices.ContainsFunc(o.Rules.Runtime, func(r rules.RuntimeRule) bool { return r.ID == id }) {
+			return fmt.Errorf("watch: asked to kill on rule %.32q, which is not a runtime rule that is loaded", id)
+		}
+	}
+	_, err := newFilter(o.Rules)
+	return err
 }
 
 const (

@@ -68,11 +68,12 @@ func TestExposureOfAPublishedPort(t *testing.T) {
 		exposed   any
 		scope     string // "" when the edge must be gone
 	}{
-		"open":            {props{model.PropExposed: true, model.PropOpenPorts: []string{"tcp/8000-9000"}}, "0.0.0.0:8081->80/tcp", true, model.ScopeInternet},
-		"other port open": {props{model.PropExposed: true, model.PropOpenPorts: []string{"tcp/22"}}, "0.0.0.0:8081->80/tcp", false, ""},
-		"not reachable":   {props{model.PropExposed: false}, "0.0.0.0:8081->80/tcp", false, ""},
-		"nobody knows":    {props{}, "0.0.0.0:8081->80/tcp", true, model.ScopeNetwork},
-		"ports not read":  {props{model.PropExposed: true}, "0.0.0.0:8081->80/tcp", true, model.ScopeNetwork},
+		"open":             {props{model.PropExposed: true, model.PropOpenPorts: []string{"tcp/8000-9000"}}, "0.0.0.0:8081->80/tcp", true, model.ScopeInternet},
+		"other port open":  {props{model.PropExposed: true, model.PropOpenPorts: []string{"tcp/22"}}, "0.0.0.0:8081->80/tcp", false, ""},
+		"not reachable":    {props{model.PropExposed: false}, "0.0.0.0:8081->80/tcp", false, ""},
+		"same number, udp": {props{model.PropExposed: true, model.PropOpenPorts: []string{"udp/8081"}}, "0.0.0.0:8081->80/tcp", false, ""},
+		"nobody knows":     {props{}, "0.0.0.0:8081->80/tcp", true, model.ScopeNetwork},
+		"ports not read":   {props{model.PropExposed: true}, "0.0.0.0:8081->80/tcp", true, model.ScopeNetwork},
 	} {
 		t.Run(name, func(t *testing.T) {
 			docker, aws := newCloud(model.SourceDocker, "h"), newCloud(model.SourceAWS, "1")

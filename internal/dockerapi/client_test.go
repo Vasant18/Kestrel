@@ -52,6 +52,8 @@ func serve(t *testing.T, h http.HandlerFunc) (*Client, *daemon) {
 func TestReadsAndOnlySendsGET(t *testing.T) {
 	c, d := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/info":
+			io.WriteString(w, `{"ID":"engine","Name":"box"}`)
 		case "/containers/json":
 			io.WriteString(w, `[{"Id":"`+id+`"}]`)
 		case "/containers/" + id + "/json":
@@ -63,6 +65,9 @@ func TestReadsAndOnlySendsGET(t *testing.T) {
 		}
 	})
 	ctx := context.Background()
+	if info, err := c.Info(ctx); err != nil || info.ID != "engine" {
+		t.Fatalf("Info = %v, %v", info, err)
+	}
 	list, err := c.List(ctx)
 	if err != nil || len(list) != 1 || list[0].ID != id {
 		t.Fatalf("List = %v, %v", list, err)

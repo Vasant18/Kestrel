@@ -1,0 +1,83 @@
+{
+ "SchemaVersion": 2,
+ "ArtifactName": "debian:11-slim",
+ "ArtifactType": "container_image",
+ "Trivy": {
+  "Version": "0.77.0"
+ },
+ "Metadata": {
+  "OS": {
+   "Family": "debian",
+   "Name": "11.11",
+   "EOSL": true
+  },
+  "ImageID": "sha256:d38033c65c2a9d9b288116787724b5bae6667f79d6e2592154042ba312759ff8",
+  "RepoTags": [
+   "debian:11-slim"
+  ],
+  "RepoDigests": [
+   "debian@sha256:e5b6442dd2e9684cf5e87d8338b5968f3b348636fc0be6d7850a381e3731a2bd"
+  ],
+  "ImageConfig": {
+   "config": {
+    "Env": [
+     "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    ]
+   }
+  }
+ },
+ "Results": [
+  {
+   "Target": "debian:11-slim (debian 11.11)",
+   "Class": "os-pkgs",
+   "Type": "debian",
+   "Packages": [
+    {
+     "Name": "adduser",
+     "Version": "3.118+deb11u1"
+    },
+    {
+     "Name": "apt",
+     "Version": "2.2.4"
+    }
+   ],
+   "Vulnerabilities": [
+    {
+     "VulnerabilityID": "CVE-2026-109518",
+     "PkgName": "apt",
+     "InstalledVersion": "2.2.4",
+     "Severity": "HIGH",
+     "Title": "apt: apt: Remote code execution via hard link reuse during package download retries"
+    },
+    {
+     "VulnerabilityID": "CVE-2011-3374",
+     "PkgName": "apt",
+     "InstalledVersion": "2.2.4",
+     "Severity": "LOW",
+     "Title": "It was found that apt-key in apt, all versions, do not correctly valid ..."
+    },
+    {
+     "VulnerabilityID": "CVE-2026-13595",
+     "PkgName": "bsdutils",
+     "InstalledVersion": "1:2.36.1-8+deb11u2",
+     "Severity": "MEDIUM",
+     "Title": "util-linux: util-linux: heap use-after-free in libblkid nested partition probing"
+    },
+    {
+     "VulnerabilityID": "CVE-2019-8457",
+     "PkgName": "libdb5.3",
+     "InstalledVersion": "5.3.28+dfsg1-0.8",
+     "Severity": "CRITICAL",
+     "Title": "sqlite: heap out-of-bound read in function rtreenode()"
+    },
+    {
+     "VulnerabilityID": "TEMP-0000000-071C74",
+     "PkgName": "liblzma5",
+     "InstalledVersion": "5.2.5-2.1~deb11u2",
+     "Severity": "UNKNOWN",
+     "Title": "[GHSA-vhhh-g38j-pr8q: LZMA2 encoder data corruption]"
+    }
+   ]
+  }
+ ]
+}

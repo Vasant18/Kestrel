@@ -1,0 +1,89 @@
+name: cis-gcp-4.0.0
+title: "CIS Google Cloud Foundation Benchmark 4.0.0"
+listed: complete
+note: "Control ids as the Prowler project lists this version; not checked against the CIS document. Descriptions are Kestrel's own."
+controls:
+  - {id: "1.1", text: "People sign in with company accounts, not personal ones", partial: true}
+  - {id: "1.2", text: "Every human account has MFA"}
+  - {id: "1.3", text: "Administrators use security keys"}
+  - {id: "1.4", text: "Service accounts have no keys that users made"}
+  - {id: "1.5", text: "Service accounts hold no administrator role (only Owner is judged, not Editor or the Admin roles)", partial: true}
+  - {id: "1.6", text: "No user may act as every service account of a project"}
+  - {id: "1.7", text: "Service account keys are replaced within 90 days"}
+  - {id: "1.8", text: "Managing service accounts and using them are separate duties", partial: true}
+  - {id: "1.9", text: "KMS keys are not open to anyone"}
+  - {id: "1.10", text: "KMS keys rotate within 90 days"}
+  - {id: "1.11", text: "Managing KMS keys and using them are separate duties", partial: true}
+  - {id: "1.12", text: "API keys exist only where a service needs one", partial: true}
+  - {id: "1.13", text: "API keys are limited to named hosts and applications"}
+  - {id: "1.14", text: "API keys are limited to the APIs they are used for", partial: true}
+  - {id: "1.15", text: "API keys are replaced within 90 days"}
+  - {id: "1.16", text: "The organization has essential contacts"}
+  - {id: "1.17", text: "Function variables hold no secrets", partial: true}
+  - {id: "2.1", text: "Audit logging is on for all services and users", partial: true}
+  - {id: "2.2", text: "A sink exports every log entry"}
+  - {id: "2.3", text: "Buckets that keep exported logs have a locked retention period"}
+  - {id: "2.4", text: "Changes of project owners raise an alert", partial: true}
+  - {id: "2.5", text: "Changes of audit settings raise an alert", partial: true}
+  - {id: "2.6", text: "Changes of custom roles raise an alert", partial: true}
+  - {id: "2.7", text: "Firewall rule changes raise an alert", partial: true}
+  - {id: "2.8", text: "Route changes raise an alert", partial: true}
+  - {id: "2.9", text: "Network changes raise an alert", partial: true}
+  - {id: "2.10", text: "Changes of bucket permissions raise an alert", partial: true}
+  - {id: "2.11", text: "Cloud SQL setting changes raise an alert", partial: true}
+  - {id: "2.12", text: "DNS queries of every network are logged"}
+  - {id: "2.13", text: "Cloud Asset Inventory is on"}
+  - {id: "2.14", text: "Access by Google staff is logged (Access Transparency)"}
+  - {id: "2.15", text: "Access by Google staff needs approval"}
+  - {id: "2.16", text: "Web load balancers write logs"}
+  - {id: "3.1", text: "The project has no default network"}
+  - {id: "3.2", text: "No network of the old kind without subnets remains"}
+  - {id: "3.3", text: "Public DNS zones are signed with DNSSEC"}
+  - {id: "3.4", text: "DNSSEC key-signing keys do not use RSASHA1"}
+  - {id: "3.5", text: "DNSSEC zone-signing keys do not use RSASHA1"}
+  - {id: "3.6", text: "SSH is not open to the internet", partial: true}
+  - {id: "3.7", text: "RDP is not open to the internet", partial: true}
+  - {id: "3.8", text: "Every subnet has flow logs"}
+  - {id: "3.9", text: "TLS policies of load balancers allow no weak ciphers"}
+  - {id: "3.10", text: "Applications behind Identity-Aware Proxy accept only Google's addresses", partial: true}
+  - {id: "4.1", text: "Machines do not use the default service account"}
+  - {id: "4.2", text: "Machines with the default account do not get all API scopes"}
+  - {id: "4.3", text: "Machines refuse project-wide SSH keys"}
+  - {id: "4.4", text: "OS Login is on for the project", partial: true}
+  - {id: "4.5", text: "Serial port access is off"}
+  - {id: "4.6", text: "Machines do not forward IP packets"}
+  - {id: "4.7", text: "Disks of critical machines use keys the customer supplies", partial: true}
+  - {id: "4.8", text: "Machines start as Shielded VMs"}
+  - {id: "4.9", text: "Machines have no public address"}
+  - {id: "4.10", text: "App Engine applications require HTTPS"}
+  - {id: "4.11", text: "Machines use Confidential Computing"}
+  - {id: "4.12", text: "Operating system updates are installed", partial: true}
+  - {id: "5.1", text: "Buckets are not open to anyone", partial: true}
+  - {id: "5.2", text: "Buckets use one access model for the whole bucket"}
+  - {id: "6.1.1", text: "MySQL does not let just anyone connect as administrator", partial: true}
+  - {id: "6.1.2", text: "MySQL flag skip_show_database is on"}
+  - {id: "6.1.3", text: "MySQL flag local_infile is off"}
+  - {id: "6.2.1", text: "PostgreSQL error messages are no more verbose than the default"}
+  - {id: "6.2.2", text: "PostgreSQL logs new connections"}
+  - {id: "6.2.3", text: "PostgreSQL logs ended connections"}
+  - {id: "6.2.4", text: "PostgreSQL statement logging is set on purpose", partial: true}
+  - {id: "6.2.5", text: "PostgreSQL logs messages from warning level up"}
+  - {id: "6.2.6", text: "PostgreSQL logs failing statements"}
+  - {id: "6.2.7", text: "PostgreSQL does not log statements by their duration"}
+  - {id: "6.2.8", text: "PostgreSQL audit extension pgAudit is on"}
+  - {id: "6.3.1", text: "SQL Server external scripts are off"}
+  - {id: "6.3.2", text: "SQL Server cross-database ownership chaining is off"}
+  - {id: "6.3.3", text: "SQL Server does not cap user connections"}
+  - {id: "6.3.4", text: "SQL Server user options are not set"}
+  - {id: "6.3.5", text: "SQL Server remote access is off"}
+  - {id: "6.3.6", text: "SQL Server trace flag 3625 is on"}
+  - {id: "6.3.7", text: "SQL Server contained database authentication is off"}
+  - {id: "6.4", text: "Cloud SQL accepts only TLS connections"}
+  - {id: "6.5", text: "Cloud SQL does not admit every address", partial: true}
+  - {id: "6.6", text: "Cloud SQL instances have no public address"}
+  - {id: "6.7", text: "Cloud SQL instances are backed up automatically"}
+  - {id: "7.1", text: "BigQuery datasets are not open to anyone"}
+  - {id: "7.2", text: "BigQuery tables use a key the customer manages"}
+  - {id: "7.3", text: "BigQuery datasets set a customer key as default"}
+  - {id: "7.4", text: "Data in BigQuery is classified", partial: true}
+  - {id: "8.1", text: "Dataproc clusters are encrypted with a customer key"}

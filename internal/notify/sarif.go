@@ -1,12 +1,15 @@
 package notify
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
+	"maps"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/Vasant18/Kestrel/internal/model"
@@ -14,13 +17,16 @@ import (
 
 // SARIF writes findings as a SARIF 2.1.0 log.
 //
-// Code scanning services require a file location. A finding is about a running
-// container and not a file, so the location is the name containers/<name>, and
-// its description says so.
+// Code scanning services require a file location. A finding about code has one.
+// Any other is about a running container or a resource, so the location is the
+// name containers/<name> or resources/<type>/<name>, and its description says so.
 type SARIF struct {
-	W        io.Writer
-	Labels   map[string]string // node id to label; gives container names
-	Warnings []string
+	W      io.Writer
+	Labels map[string]string // node id to label; gives names
+	// Properties of nodes by id. A finding about a node with a file and a line
+	// is located there.
+	Properties map[string]map[string]any
+	Warnings   []string
 	// Complete must be set when everything could be judged.
 	Complete bool
 	Version  string // Kestrel's version
@@ -48,14 +54,16 @@ type sarifDriver struct {
 }
 
 type sarifRule struct {
-	ID               string       `json:"id"`
-	ShortDescription sarifMessage `json:"shortDescription"`
+	ID               string        `json:"id"`
+	ShortDescription sarifMessage  `json:"shortDescription"`
+	Help             *sarifMessage `json:"help,omitempty"`
 	Configuration    struct {
 		Level string `json:"level"`
 	} `json:"defaultConfiguration"`
 	Properties struct {
-		Tags             []string `json:"tags"`
-		SecuritySeverity string   `json:"security-severity"`
+		Tags             []string            `json:"tags"`
+		SecuritySeverity string              `json:"security-severity"`
+		Controls         map[string][]string `json:"controls,omitempty"`
 	} `json:"properties"`
 }
 
@@ -74,19 +82,26 @@ type sarifNotification struct {
 }
 
 type sarifResult struct {
-	RuleID              string            `json:"ruleId"`
-	RuleIndex           int               `json:"ruleIndex"`
-	Level               string            `json:"level"`
-	Message             sarifMessage      `json:"message"`
-	Locations           []sarifLocation   `json:"locations"`
-	PartialFingerprints map[string]string `json:"partialFingerprints"`
+	RuleID              string             `json:"ruleId"`
+	RuleIndex           int                `json:"ruleIndex"`
+	Level               string             `json:"level"`
+	Message             sarifMessage       `json:"message"`
+	Locations           []sarifLocation    `json:"locations"`
+	PartialFingerprints map[string]string  `json:"partialFingerprints"`
+	Suppressions        []sarifSuppression `json:"suppressions,omitempty"`
+	Properties          map[string]any     `json:"properties,omitempty"`
+}
+
+type sarifSuppression struct {
+	Kind          string `json:"kind"`
+	Justification string `json:"justification"`
 }
 
 type sarifLocation struct {
 	PhysicalLocation struct {
 		ArtifactLocation struct {
-			URI         string       `json:"uri"`
-			Description sarifMessage `json:"description"`
+			URI         string        `json:"uri"`
+			Description *sarifMessage `json:"description,omitempty"`
 		} `json:"artifactLocation"`
 		Region struct {
 			StartLine int `json:"startLine"`
@@ -137,6 +152,106 @@ func (s *SARIF) container(f model.Finding) string {
 	return clean(short, maxName)
 }
 
+// uriSegment is one part of a relative reference. A colon would make the first
+// part read as a scheme.
+func uriSegment(name string) string {
+	segment := strings.ReplaceAll(url.PathEscape(name), ":", "%3A")
+	if segment == "" || segment == "." || segment == ".." {
+		return "unknown"
+	}
+	return segment
+}
+
+// filePath turns a path inside a repository into a reference that stays inside
+// it, or "" when nothing is left.
+func filePath(file string) string {
+	var parts []string
+	for _, part := range strings.FieldsFunc(file, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if part != "." && part != ".." {
+			parts = append(parts, uriSegment(part))
+		}
+	}
+	return strings.Join(parts, "/")
+}
+
+// isContainer reports whether a finding is about a running container. Findings
+// of older scans do not say what they are about.
+func isContainer(f model.Finding) bool {
+	if f.ResourceType != "" {
+		return f.ResourceType == model.NodeContainer
+	}
+	return f.Resource == "" || model.ContainerIDFromNode(f.Resource) != ""
+}
+
+// location says where a finding is, and gives the text that identifies the
+// place across scans.
+func (s *SARIF) location(f model.Finding) (sarifLocation, string) {
+	resource := f.Resource
+	if resource == "" && len(f.Path) == 1 {
+		resource = f.Path[0]
+	}
+	var loc sarifLocation
+	physical := &loc.PhysicalLocation
+
+	node := s.Properties[resource]
+	if file := filePath(model.String(node, model.PropFile)); file != "" {
+		physical.ArtifactLocation.URI = file
+		line, _ := model.Number(node, model.PropLine)
+		physical.Region.StartLine = max(int(line), 1)
+		name := clean(cmp.Or(f.ResourceLabel, s.Labels[resource], resource), maxName)
+		loc.LogicalLocations = []sarifLogical{{Name: name, FullyQualifiedName: clean(resource, maxPath), Kind: "resource"}}
+		return loc, f.ID
+	}
+
+	physical.Region.StartLine = 1
+	if isContainer(f) {
+		name := s.container(f)
+		physical.ArtifactLocation.URI = "containers/" + uriSegment(name)
+		physical.ArtifactLocation.Description = &sarifMessage{Text: "A running container, not a file."}
+		loc.LogicalLocations = []sarifLogical{{Name: name, FullyQualifiedName: "container:" + name, Kind: "resource"}}
+		// The name, so that recreating a container does not open a new alert.
+		return loc, name
+	}
+	name := clean(cmp.Or(f.ResourceLabel, s.Labels[resource], resource, f.ID), maxName)
+	kind := strings.ToLower(string(f.ResourceType))
+	physical.ArtifactLocation.URI = "resources/" + uriSegment(cmp.Or(kind, "resource")) + "/" + uriSegment(name)
+	physical.ArtifactLocation.Description = &sarifMessage{Text: "A resource of a cloud or a cluster, not a file."}
+	loc.LogicalLocations = []sarifLogical{{Name: name, FullyQualifiedName: clean(cmp.Or(resource, name), maxPath), Kind: "resource"}}
+	return loc, f.ID
+}
+
+// sarifRuleOf describes a rule by the first of its findings, which is one of the
+// worst.
+func sarifRuleOf(id string, f model.Finding) sarifRule {
+	level, score := sarifLevel(f.Severity)
+	r := sarifRule{ID: id, ShortDescription: sarifText(f.Title)}
+	if f.Fix != "" {
+		help := sarifText(f.Fix)
+		r.Help = &help
+	}
+	r.Configuration.Level = level
+	r.Properties.SecuritySeverity = score
+	tags := []string{"security"}
+	if f.Category != "" {
+		tags = append(tags, clean(f.Category, 32))
+	}
+	for _, framework := range slices.Sorted(maps.Keys(f.Controls)) {
+		if r.Properties.Controls == nil {
+			r.Properties.Controls = map[string][]string{}
+		}
+		name := clean(framework, 64)
+		for _, control := range f.Controls[framework] {
+			r.Properties.Controls[name] = append(r.Properties.Controls[name], clean(control, 64))
+			tags = append(tags, name+"/"+clean(control, 64))
+		}
+	}
+	// Code scanning services refuse a rule with many tags.
+	r.Properties.Tags = tags[:min(len(tags), maxTags)]
+	return r
+}
+
+const maxTags = 20
+
 func (s *SARIF) SendFindings(_ context.Context, findings []model.Finding) error {
 	run := sarifRun{Results: []sarifResult{}}
 	run.Tool.Driver = sarifDriver{
@@ -149,49 +264,46 @@ func (s *SARIF) SendFindings(_ context.Context, findings []model.Finding) error 
 	for _, w := range s.Warnings {
 		inv.Notifications = append(inv.Notifications, sarifNotification{Level: "warning", Message: sarifText(w)})
 	}
+	if !s.Complete && len(s.Warnings) == 0 {
+		inv.Notifications = append(inv.Notifications, sarifNotification{Level: "warning", Message: sarifText("The scan was incomplete.")})
+	}
 	run.Invocations = []sarifInvocation{inv}
 
 	index := map[string]int{}
 	for _, f := range findings {
-		level, score := sarifLevel(f.Severity)
+		level, _ := sarifLevel(f.Severity)
 		ruleID := clean(f.RuleID, 32)
 		i, ok := index[ruleID]
 		if !ok {
 			i = len(run.Tool.Driver.Rules)
 			index[ruleID] = i
-			r := sarifRule{ID: ruleID, ShortDescription: sarifText(f.Title)}
-			r.Configuration.Level = level
-			r.Properties.Tags = []string{"security"}
-			r.Properties.SecuritySeverity = score
-			run.Tool.Driver.Rules = append(run.Tool.Driver.Rules, r)
+			run.Tool.Driver.Rules = append(run.Tool.Driver.Rules, sarifRuleOf(ruleID, f))
 		}
 
-		name := s.container(f)
-		segment := url.PathEscape(name)
-		if segment == "." || segment == ".." {
-			segment = "unknown"
+		loc, place := s.location(f)
+		text := cmp.Or(f.Description, f.Title)
+		if f.Conditional {
+			text += " This holds only if a policy condition that Kestrel can not judge is met."
 		}
-		var loc sarifLocation
-		loc.PhysicalLocation.ArtifactLocation.URI = "containers/" + segment
-		loc.PhysicalLocation.ArtifactLocation.Description = sarifMessage{Text: "A running container, not a file."}
-		loc.PhysicalLocation.Region.StartLine = 1
-		loc.LogicalLocations = []sarifLogical{{Name: name, FullyQualifiedName: "container:" + name, Kind: "resource"}}
-
-		text := f.Description
-		if text == "" {
-			text = f.Title
+		sum := sha256.Sum256([]byte(ruleID + "\x00" + place))
+		result := sarifResult{
+			RuleID:    ruleID,
+			RuleIndex: i,
+			Level:     level,
+			Message:   sarifText(text),
+			Locations: []sarifLocation{loc},
+			PartialFingerprints: map[string]string{
+				"primaryLocationLineHash": hex.EncodeToString(sum[:16]),
+				"kestrelFindingId/v1":     clean(f.ID, maxName),
+			},
 		}
-		// Rule and container name, so that recreating a container does not
-		// open a new alert.
-		sum := sha256.Sum256([]byte(ruleID + "\x00" + name))
-		run.Results = append(run.Results, sarifResult{
-			RuleID:              ruleID,
-			RuleIndex:           i,
-			Level:               level,
-			Message:             sarifText(text),
-			Locations:           []sarifLocation{loc},
-			PartialFingerprints: map[string]string{"primaryLocationLineHash": hex.EncodeToString(sum[:16])},
-		})
+		if f.Accepted != "" {
+			result.Suppressions = []sarifSuppression{{Kind: "external", Justification: clean(f.Accepted, maxText)}}
+		}
+		if f.Conditional {
+			result.Properties = map[string]any{"conditional": true}
+		}
+		run.Results = append(run.Results, result)
 	}
 
 	data, err := encode(sarifLog{

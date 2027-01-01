@@ -1,0 +1,50 @@
+{
+ "SchemaVersion": 2,
+ "ArtifactName": "/src/image.tar",
+ "ArtifactType": "container_image",
+ "Trivy": {
+  "Version": "0.77.0"
+ },
+ "Metadata": {
+  "OS": {
+   "Family": "alpine",
+   "Name": "3.18.12",
+   "EOSL": true
+  },
+  "ImageID": "sha256:fa40ac83a139a05a26cdb34efb0fe0c5183a6160f2a2950cd6d5b2136dd6b57a",
+  "RepoTags": [
+   "kestrel-trivy-fixture:t"
+  ],
+  "ImageConfig": {
+   "config": {
+    "User": "1000:1000",
+    "Env": [
+     "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+     "APP_MODE=production",
+     "DB_PASSWORD=not-a-real-password",
+     "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE"
+    ],
+    "Labels": {
+     "org.opencontainers.image.source": "https://github.com/Acme/App"
+    }
+   }
+  }
+ },
+ "Results": [
+  {
+   "Target": "/src/image.tar (alpine 3.18.12)",
+   "Class": "os-pkgs",
+   "Type": "alpine",
+   "Packages": [
+    {
+     "Name": "alpine-baselayout",
+     "Version": "3.4.3-r1"
+    },
+    {
+     "Name": "alpine-baselayout-data",
+     "Version": "3.4.3-r1"
+    }
+   ]
+  }
+ ]
+}

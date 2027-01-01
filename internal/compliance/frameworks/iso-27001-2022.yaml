@@ -1,0 +1,99 @@
+name: iso-27001-2022
+title: "ISO/IEC 27001:2022 Annex A"
+listed: complete
+note: "The 93 controls of Annex A. Descriptions are Kestrel's own."
+partial: true
+controls:
+  - {id: "A.5.1", text: "Security policies"}
+  - {id: "A.5.2", text: "Security roles and duties"}
+  - {id: "A.5.3", text: "Separation of duties"}
+  - {id: "A.5.4", text: "Duties of management"}
+  - {id: "A.5.5", text: "Contact with authorities"}
+  - {id: "A.5.6", text: "Contact with interest groups"}
+  - {id: "A.5.7", text: "Threat intelligence"}
+  - {id: "A.5.8", text: "Security in projects"}
+  - {id: "A.5.9", text: "Inventory of information and assets"}
+  - {id: "A.5.10", text: "Rules for using assets"}
+  - {id: "A.5.11", text: "Return of assets"}
+  - {id: "A.5.12", text: "Classifying information"}
+  - {id: "A.5.13", text: "Labelling information"}
+  - {id: "A.5.14", text: "Moving information"}
+  - {id: "A.5.15", text: "Access control"}
+  - {id: "A.5.16", text: "Managing identities"}
+  - {id: "A.5.17", text: "Passwords, keys and other authentication secrets"}
+  - {id: "A.5.18", text: "Granting and removing access rights"}
+  - {id: "A.5.19", text: "Security with suppliers"}
+  - {id: "A.5.20", text: "Security in supplier agreements"}
+  - {id: "A.5.21", text: "Security in the technology supply chain"}
+  - {id: "A.5.22", text: "Reviewing supplier services"}
+  - {id: "A.5.23", text: "Security of cloud services"}
+  - {id: "A.5.24", text: "Preparing for incidents"}
+  - {id: "A.5.25", text: "Judging security events"}
+  - {id: "A.5.26", text: "Responding to incidents"}
+  - {id: "A.5.27", text: "Learning from incidents"}
+  - {id: "A.5.28", text: "Collecting evidence"}
+  - {id: "A.5.29", text: "Security during disruption"}
+  - {id: "A.5.30", text: "Technology readiness for continuity"}
+  - {id: "A.5.31", text: "Legal and contract requirements"}
+  - {id: "A.5.32", text: "Intellectual property"}
+  - {id: "A.5.33", text: "Protecting records"}
+  - {id: "A.5.34", text: "Privacy and personal data"}
+  - {id: "A.5.35", text: "Independent security review"}
+  - {id: "A.5.36", text: "Following policies and standards"}
+  - {id: "A.5.37", text: "Written operating procedures"}
+  - {id: "A.6.1", text: "Screening of staff"}
+  - {id: "A.6.2", text: "Terms of employment"}
+  - {id: "A.6.3", text: "Awareness and training"}
+  - {id: "A.6.4", text: "Disciplinary process"}
+  - {id: "A.6.5", text: "Duties after leaving or changing jobs"}
+  - {id: "A.6.6", text: "Confidentiality agreements"}
+  - {id: "A.6.7", text: "Remote working"}
+  - {id: "A.6.8", text: "Reporting security events"}
+  - {id: "A.7.1", text: "Physical boundaries"}
+  - {id: "A.7.2", text: "Physical entry"}
+  - {id: "A.7.3", text: "Securing offices and rooms"}
+  - {id: "A.7.4", text: "Watching premises"}
+  - {id: "A.7.5", text: "Protection against physical and natural threats"}
+  - {id: "A.7.6", text: "Working in secure areas"}
+  - {id: "A.7.7", text: "Clear desk and screen"}
+  - {id: "A.7.8", text: "Placing and protecting equipment"}
+  - {id: "A.7.9", text: "Assets off the premises"}
+  - {id: "A.7.10", text: "Storage media"}
+  - {id: "A.7.11", text: "Power and other utilities"}
+  - {id: "A.7.12", text: "Cabling"}
+  - {id: "A.7.13", text: "Equipment maintenance"}
+  - {id: "A.7.14", text: "Disposal or reuse of equipment"}
+  - {id: "A.8.1", text: "User devices"}
+  - {id: "A.8.2", text: "Privileged access rights"}
+  - {id: "A.8.3", text: "Restricting access to information"}
+  - {id: "A.8.4", text: "Access to source code"}
+  - {id: "A.8.5", text: "Secure authentication"}
+  - {id: "A.8.6", text: "Capacity management"}
+  - {id: "A.8.7", text: "Protection against malware"}
+  - {id: "A.8.8", text: "Managing technical vulnerabilities"}
+  - {id: "A.8.9", text: "Configuration management"}
+  - {id: "A.8.10", text: "Deleting information"}
+  - {id: "A.8.11", text: "Data masking"}
+  - {id: "A.8.12", text: "Preventing data leaks"}
+  - {id: "A.8.13", text: "Backups"}
+  - {id: "A.8.14", text: "Redundancy"}
+  - {id: "A.8.15", text: "Logging"}
+  - {id: "A.8.16", text: "Monitoring activity"}
+  - {id: "A.8.17", text: "Clock synchronisation"}
+  - {id: "A.8.18", text: "Powerful utility programs"}
+  - {id: "A.8.19", text: "Installing software on running systems"}
+  - {id: "A.8.20", text: "Network security"}
+  - {id: "A.8.21", text: "Security of network services"}
+  - {id: "A.8.22", text: "Separating networks"}
+  - {id: "A.8.23", text: "Web filtering"}
+  - {id: "A.8.24", text: "Use of cryptography"}
+  - {id: "A.8.25", text: "Secure development life cycle"}
+  - {id: "A.8.26", text: "Security requirements of applications"}
+  - {id: "A.8.27", text: "Secure architecture and engineering"}
+  - {id: "A.8.28", text: "Secure coding"}
+  - {id: "A.8.29", text: "Security testing"}
+  - {id: "A.8.30", text: "Outsourced development"}
+  - {id: "A.8.31", text: "Separating development, test and production"}
+  - {id: "A.8.32", text: "Change management"}
+  - {id: "A.8.33", text: "Test data"}
+  - {id: "A.8.34", text: "Protecting systems during audit tests"}

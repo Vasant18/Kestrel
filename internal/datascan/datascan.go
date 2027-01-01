@@ -108,11 +108,15 @@ func spread(objects []Object, n int) []Object {
 }
 
 // Add records the result on a store that is already in the builder. A store with
-// an object that could not be read has not been scanned.
+// an object that could not be read has not been scanned, and neither has one
+// that holds only objects this package does not read.
 func (r Result) Add(b *model.Builder, store string) {
 	status := model.CVEScanOK
-	if r.Failed > 0 {
+	switch {
+	case r.Failed > 0:
 		status = model.CVEScanFailed
+	case r.Sampled == 0 && r.Skipped > 0:
+		status = model.CVEScanSkipped
 	}
 	b.Set(store, model.PropDataScan, status)
 	for _, f := range r.Found {

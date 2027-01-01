@@ -1,0 +1,256 @@
+{
+ "SchemaVersion": 2,
+ "ArtifactName": "/src",
+ "ArtifactType": "filesystem",
+ "Trivy": {
+  "Version": "0.77.0"
+ },
+ "Results": [
+  {
+   "Target": "app/package-lock.json",
+   "Class": "lang-pkgs",
+   "Type": "npm",
+   "Packages": [
+    {
+     "Name": "lodash",
+     "Version": "4.17.4"
+    },
+    {
+     "Name": "minimist",
+     "Version": "1.2.0"
+    }
+   ],
+   "Vulnerabilities": [
+    {
+     "VulnerabilityID": "CVE-2019-10744",
+     "PkgName": "lodash",
+     "InstalledVersion": "4.17.4",
+     "FixedVersion": "4.17.12",
+     "Severity": "CRITICAL",
+     "Title": "nodejs-lodash: prototype pollution in defaultsDeep function leading to modifying properties"
+    },
+    {
+     "VulnerabilityID": "CVE-2018-16487",
+     "PkgName": "lodash",
+     "InstalledVersion": "4.17.4",
+     "FixedVersion": ">=4.17.11",
+     "Severity": "HIGH",
+     "Title": "lodash: Prototype pollution in utilities function"
+    },
+    {
+     "VulnerabilityID": "CVE-2020-8203",
+     "PkgName": "lodash",
+     "InstalledVersion": "4.17.4",
+     "FixedVersion": "4.17.19",
+     "Severity": "HIGH",
+     "Title": "nodejs-lodash: prototype pollution in zipObjectDeep function"
+    },
+    {
+     "VulnerabilityID": "CVE-2019-1010266",
+     "PkgName": "lodash",
+     "InstalledVersion": "4.17.4",
+     "FixedVersion": "4.17.11",
+     "Severity": "MEDIUM",
+     "Title": "lodash: uncontrolled resource consumption in Data handler causing denial of service"
+    },
+    {
+     "VulnerabilityID": "CVE-2020-28500",
+     "PkgName": "lodash",
+     "InstalledVersion": "4.17.4",
+     "FixedVersion": "4.17.21",
+     "Severity": "MEDIUM",
+     "Title": "nodejs-lodash: ReDoS via the toNumber, trim and trimEnd functions"
+    },
+    {
+     "VulnerabilityID": "CVE-2018-3721",
+     "PkgName": "lodash",
+     "InstalledVersion": "4.17.4",
+     "FixedVersion": ">=4.17.5",
+     "Severity": "LOW",
+     "Title": "lodash: Prototype pollution in utilities function"
+    },
+    {
+     "VulnerabilityID": "CVE-2021-44906",
+     "PkgName": "minimist",
+     "InstalledVersion": "1.2.0",
+     "FixedVersion": "1.2.6, 0.2.4",
+     "Severity": "CRITICAL",
+     "Title": "minimist: prototype pollution"
+    }
+   ]
+  },
+  {
+   "Target": ".",
+   "Class": "config",
+   "Type": "terraform",
+   "MisconfSummary": {
+    "Successes": 67,
+    "Failures": 0
+   }
+  },
+  {
+   "Target": "Dockerfile",
+   "Class": "config",
+   "Type": "dockerfile",
+   "MisconfSummary": {
+    "Successes": 22,
+    "Failures": 5
+   },
+   "Misconfigurations": [
+    {
+     "ID": "DS-0002",
+     "Title": "Image user should not be 'root'",
+     "Severity": "HIGH",
+     "Status": "FAIL",
+     "CauseMetadata": {
+      "StartLine": 2,
+      "EndLine": 2
+     }
+    },
+    {
+     "ID": "DS-0026",
+     "Title": "No HEALTHCHECK defined",
+     "Severity": "LOW",
+     "Status": "FAIL",
+     "CauseMetadata": {}
+    }
+   ]
+  },
+  {
+   "Target": "cfn/stack.yaml",
+   "Class": "config",
+   "Type": "cloudformation",
+   "MisconfSummary": {
+    "Successes": 25,
+    "Failures": 9
+   },
+   "Misconfigurations": [
+    {
+     "ID": "AWS-0092",
+     "Title": "S3 Buckets not publicly accessible through ACL.",
+     "Severity": "HIGH",
+     "Status": "FAIL",
+     "CauseMetadata": {
+      "StartLine": 6,
+      "EndLine": 6
+     }
+    }
+   ]
+  },
+  {
+   "Target": "k8s/pod.yaml",
+   "Class": "config",
+   "Type": "kubernetes",
+   "MisconfSummary": {
+    "Successes": 80,
+    "Failures": 18
+   },
+   "Misconfigurations": [
+    {
+     "ID": "KSV-0011",
+     "Title": "CPU not limited",
+     "Severity": "LOW",
+     "Status": "FAIL",
+     "CauseMetadata": {
+      "StartLine": 7,
+      "EndLine": 10
+     }
+    },
+    {
+     "ID": "KSV-0012",
+     "Title": "Runs as root user",
+     "Severity": "MEDIUM",
+     "Status": "FAIL",
+     "CauseMetadata": {
+      "StartLine": 7,
+      "EndLine": 10
+     }
+    },
+    {
+     "ID": "KSV-0017",
+     "Title": "Privileged",
+     "Severity": "HIGH",
+     "Status": "FAIL",
+     "CauseMetadata": {
+      "StartLine": 7,
+      "EndLine": 10
+     }
+    }
+   ]
+  },
+  {
+   "Target": "main.tf",
+   "Class": "config",
+   "Type": "terraform",
+   "MisconfSummary": {
+    "Successes": 0,
+    "Failures": 14
+   },
+   "Misconfigurations": [
+    {
+     "ID": "AWS-0092",
+     "Title": "S3 Buckets not publicly accessible through ACL.",
+     "Severity": "HIGH",
+     "Status": "FAIL",
+     "CauseMetadata": {
+      "StartLine": 3,
+      "EndLine": 3
+     }
+    },
+    {
+     "ID": "AWS-0107",
+     "Title": "Security groups should not allow unrestricted ingress to SSH or RDP from any IP address.",
+     "Severity": "HIGH",
+     "Status": "FAIL",
+     "CauseMetadata": {
+      "StartLine": 12,
+      "EndLine": 12
+     }
+    }
+   ]
+  },
+  {
+   "Target": "sub/main.tf",
+   "Class": "config",
+   "Type": "terraform",
+   "MisconfSummary": {
+    "Successes": 0,
+    "Failures": 2
+   },
+   "Misconfigurations": [
+    {
+     "ID": "AWS-0026",
+     "Title": "EBS volumes must be encrypted",
+     "Severity": "HIGH",
+     "Status": "FAIL",
+     "CauseMetadata": {
+      "StartLine": 4,
+      "EndLine": 4
+     }
+    }
+   ]
+  },
+  {
+   "Target": "app/env.sh",
+   "Class": "secret",
+   "Secrets": [
+    {
+     "RuleID": "aws-access-key-id",
+     "Category": "AWS",
+     "Severity": "CRITICAL",
+     "Title": "AWS Access Key ID",
+     "StartLine": 1,
+     "EndLine": 1
+    },
+    {
+     "RuleID": "github-pat",
+     "Category": "GitHub",
+     "Severity": "CRITICAL",
+     "Title": "GitHub Personal Access Token",
+     "StartLine": 2,
+     "EndLine": 2
+    }
+   ]
+  }
+ ]
+}

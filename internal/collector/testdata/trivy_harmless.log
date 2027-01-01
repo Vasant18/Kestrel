@@ -1,0 +1,10 @@
+2026-12-30T22:30:04Z	DEBUG	[vulndb] There is no valid metadata file	err.message="file open error" err.context.file_path="/cache/db/metadata.json"
+2026-12-30T22:30:04Z	DEBUG	Specified ignore file does not exist	file=".trivyignore"
+2026-12-30T22:30:04Z	DEBUG	Image config analysis error	err="no history"
+2026-12-30T22:30:04Z	WARN	[pip] Unable to find python `site-packages` directory. License detection is skipped.	err="unable to find path to Python executable"
+2026-12-30T22:30:04Z	ERROR	[pnpm] Unable to collect licenses	err="no node_modules"
+2026-12-30T22:30:04Z	ERROR	[npm] Unable to collect licenses	err="no node_modules"
+2026-12-30T22:30:04Z	WARN	[cargo] Unable to parse Cargo.toml to identify direct dependencies	file_path="Cargo.toml" err="x"
+2026-12-30T22:30:04Z	WARN	[poetry] Unable to parse pyproject.toml to identify direct dependencies	err="x"
+2026-12-30T22:30:04Z	WARN	Using severities from other vendors for some vulnerabilities.
+2026-12-30T22:30:04Z	WARN	This OS version is no longer supported by the distribution	family="ubuntu" version="20.04"

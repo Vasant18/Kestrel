@@ -10,7 +10,9 @@ import (
 
 // Assemble merges the scans of one workspace and links them. The result does not
 // depend on the order of the scans.
-func Assemble(scans []model.Scan) *Graph {
+func Assemble(scans []model.Scan) *Graph { return assemble(scans, maxLinks, maxLinkWork) }
+
+func assemble(scans []model.Scan, links, work int) *Graph {
 	g := New()
 	g.AddNode(model.Node{ID: model.InternetID, Type: model.NodeInternet, Label: model.InternetLabel})
 	scans = slices.Clone(scans)
@@ -33,6 +35,6 @@ func Assemble(scans []model.Scan) *Graph {
 			g.AddEdge(e)
 		}
 	}
-	Link(g)
+	linkScans(g, links, work)
 	return g
 }

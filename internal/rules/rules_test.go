@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -107,7 +108,7 @@ func TestRuntimeRulesAreRefused(t *testing.T) {
 		`event: exec, match_binaries: [sh], match_ports: [1]`: "for other events",
 		`event: file, match_binaries: [sh]`:                   "needs match_paths",
 		`event: file, match_paths: [etc/shadow]`:              "absolute path",
-		`event: file, match_paths: ["/etc/*/x"]`:              "absolute path",
+		`event: file, match_paths: ["/etc/a*b/x"]`:            "absolute path",
 		`event: file, match_paths: ["/etc/../x"]`:             "absolute path",
 		`event: connect`:                              "needs match_ports",
 		`event: connect, match_ports: [70000]`:        "is not a port",
@@ -118,6 +119,31 @@ func TestRuntimeRulesAreRefused(t *testing.T) {
 		_, err := Parse([]byte("runtime_rules:\n  - {id: R, severity: HIGH, title: t, " + rule + "}\n"))
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: error %v, want %q", rule, err, want)
+		}
+	}
+}
+
+func TestPathPatterns(t *testing.T) {
+	for _, tt := range []struct {
+		pattern, file string
+		want          bool
+	}{
+		{"/home/*/.ssh/id_rsa", "/home/bob/.ssh/id_rsa", true},
+		{"/home/*/.ssh/id_rsa", "/home/bob/../eve/.ssh/id_rsa", true},
+		{"/home/*/.ssh/id_rsa", "id_rsa", true},
+		{"/home/*/.ssh/id_rsa", "/home/a/b/.ssh/id_rsa", false},
+		{"/home/*/.ssh/id_rsa", "/home/.ssh/id_rsa", false},
+		{"/home/*/.ssh/id_rsa", "/home/bob/.ssh/id_rsa.pub", false},
+		{"/home/*/.ssh/id_rsa", "/home/bob", false},
+		{"/home/*/.ssh/id_rsa", "/srv/bob/.ssh/id_rsa", false},
+		{"/home/*/.ssh/*", "/home/bob/.ssh/any/key", true},
+		{"/home/*/.ssh/*", "/home/bob/.sshx/key", false},
+		{"/home/*/.ssh/*", "key", false},
+		{"/a/*/b/*/c", "/a/1/b/2/c", true},
+		{"/a/*/b/*/c", "/a/1/b/2/3/c", false},
+	} {
+		if got := matchPath(tt.pattern, tt.file); got != tt.want {
+			t.Errorf("%s and %s: %v", tt.pattern, tt.file, got)
 		}
 	}
 }
@@ -204,6 +230,54 @@ func TestEveryBuiltinPropertyIsRegistered(t *testing.T) {
 			if _, ok := model.PropertyKind(p); !ok {
 				t.Errorf("rule %s asks about %s", r.ID, p)
 			}
+		}
+	}
+}
+
+// A finding without a way out is only a complaint.
+func TestBuiltinRulesSayHowToFix(t *testing.T) {
+	set, err := Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range set.All() {
+		// Rules on events say what happened, not what is set wrong.
+		if r.Fix == "" && (r.Kind == KindStatic || r.Kind == KindPosture || r.Kind == KindPath) {
+			t.Errorf("%s has no fix", r.ID)
+		}
+	}
+}
+
+func TestHalfARuleIsRefused(t *testing.T) {
+	const (
+		rule = "id: P, severity: HIGH, title: t, "
+		good = "resource: MACHINE, category: compute, fix: f, where: [{property: public, is: true}]"
+		bad  = "[{property: nope, is: true}]"
+	)
+	path := func(steps string) string { return "path_rules: [{" + rule + "path: [" + steps + "]}]" }
+	posture := func(old, new string) string {
+		return "posture_rules: [{" + rule + strings.Replace(good, old, new, 1) + "}]"
+	}
+	for in, want := range map[string]string{
+		posture("MACHINE", "MOON"):                                                                                 "not a node type",
+		posture("[{property: public, is: true}]", "[]"):                                                            "where is empty",
+		posture("category: compute, ", ""):                                                                         "category is missing",
+		posture("fix: f, ", ""):                                                                                    "fix is missing",
+		posture("fix: f, ", "fix: f, applies: "+bad+", "):                                                          "applies",
+		posture("fix: f, ", "fix: f, controls: {\"A B\": [x]}, "):                                                  "controls",
+		posture("fix: f, ", "fix: f, controls: {soc2: []}, "):                                                      "controls",
+		path("{node: [INTERNET]}, {edge: [EXPOSES], node: [MACHINE]}, {has: {edge: X}}"):                           "edge type",
+		path("{node: [INTERNET]}, {edge: [EXPOSES], node: [MACHINE]}, {has: {edge: HAS_CVE, where: " + bad + "}}"): "is not known",
+		path("{node: [INTERNET]}, {edge: [EXPOSES], node: [MACHINE], where: " + bad + "}"):                         "is not known",
+	} {
+		if _, err := Parse([]byte(in)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: error %v, want %q", in, err, want)
+		}
+	}
+	// A file that can not be read is not a file without rules of its own.
+	for _, file := range []string{filepath.Join(t.TempDir(), "none.yaml"), t.TempDir()} {
+		if set, err := Load(file); err == nil || set != nil {
+			t.Errorf("%s: %v", file, err)
 		}
 	}
 }

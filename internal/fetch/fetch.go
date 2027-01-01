@@ -375,14 +375,28 @@ func (c *Client) checkURL(u *url.URL) error {
 
 // SameHost reads the link to the next page of an answer that came from base. A
 // link to another host is refused, because the request would carry the credential
-// there.
+// there. The port that the scheme uses anyway is left out of the link, so that it
+// names the host as the first request did.
 func SameHost(base *url.URL, link string) (*url.URL, error) {
 	u, err := base.Parse(link)
 	if err != nil {
 		return nil, errors.New("the link to the next page can not be read")
 	}
-	if u.Scheme != base.Scheme || !strings.EqualFold(u.Host, base.Host) || u.User != nil {
+	if u.Scheme != base.Scheme || !strings.EqualFold(withoutDefaultPort(u), withoutDefaultPort(base)) || u.User != nil {
 		return nil, fmt.Errorf("the link to the next page leads to another host, %.100q", u.Host)
 	}
+	u.Host = withoutDefaultPort(u)
 	return u, nil
+}
+
+// withoutDefaultPort is the host of an address, with its port only when that is
+// not the one of the scheme.
+func withoutDefaultPort(u *url.URL) string {
+	switch {
+	case u.Scheme == "https" && u.Port() == "443":
+		return strings.TrimSuffix(u.Host, ":443")
+	case u.Scheme == "http" && u.Port() == "80":
+		return strings.TrimSuffix(u.Host, ":80")
+	}
+	return u.Host
 }

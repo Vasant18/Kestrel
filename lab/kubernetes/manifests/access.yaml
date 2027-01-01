@@ -1,0 +1,148 @@
+# Ways up through access control. intern may run programs in the pods of
+# deployer, deployer may create pods beside boss, and boss is an administrator.
+# actor may impersonate system:masters by name. dev may run programs in a pod
+# that holds nothing but a cloud identity.
+apiVersion: v1
+kind: Namespace
+metadata: {name: ci}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: ops}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: cloud}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: intern, namespace: ci}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: deployer, namespace: ci}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: actor, namespace: ci}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: boss, namespace: ops}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: uploader
+  namespace: cloud
+  annotations: {eks.amazonaws.com/role-arn: "arn:aws:iam::111122223333:role/uploader"}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: dev, namespace: cloud}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: runner, namespace: ci}
+spec:
+  serviceAccountName: deployer
+  containers: [{name: c, image: "busybox:1.37", command: [sleep, "86400"]}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: upload, namespace: cloud}
+spec:
+  serviceAccountName: uploader
+  automountServiceAccountToken: false
+  containers:
+    - name: c
+      image: busybox:1.37
+      command: [sleep, "86400"]
+      volumeMounts: [{name: token, mountPath: /var/run/cloud}]
+  volumes:
+    - name: token
+      projected:
+        sources:
+          - serviceAccountToken: {audience: sts.amazonaws.com, path: token}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: exec, namespace: ci}
+rules: [{apiGroups: [""], resources: [pods/exec], verbs: [create]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: exec, namespace: ci}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: exec}
+subjects: [{kind: ServiceAccount, name: intern, namespace: ci}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: create-pods, namespace: ops}
+rules: [{apiGroups: [""], resources: [pods], verbs: [create]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: create-pods, namespace: ops}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: create-pods}
+subjects: [{kind: ServiceAccount, name: deployer, namespace: ci}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: ops-boss-admin}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
+subjects: [{kind: ServiceAccount, name: boss, namespace: ops}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: impersonate-masters}
+rules: [{apiGroups: [""], resources: [groups], resourceNames: ["system:masters"], verbs: [impersonate]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: impersonate-masters}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: impersonate-masters}
+subjects: [{kind: ServiceAccount, name: actor, namespace: ci}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: exec, namespace: cloud}
+rules: [{apiGroups: [""], resources: [pods/exec], verbs: [create]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: exec, namespace: cloud}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: exec}
+subjects: [{kind: ServiceAccount, name: dev, namespace: cloud}]
+---
+# A directory of the node behind a volume claim.
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: node-logs}
+spec:
+  capacity: {storage: 1Mi}
+  accessModes: [ReadWriteOnce]
+  storageClassName: manual
+  hostPath: {path: /var/log}
+  claimRef: {namespace: ci, name: logs}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: logs, namespace: ci}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: manual
+  resources: {requests: {storage: 1Mi}}
+  volumeName: node-logs
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: log-reader, namespace: ci}
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - {name: c, image: "busybox:1.37", command: [sleep, "86400"], volumeMounts: [{name: logs, mountPath: /logs}]}
+  volumes:
+    - name: logs
+      persistentVolumeClaim: {claimName: logs}

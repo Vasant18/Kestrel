@@ -99,6 +99,9 @@ func TestWhatIsRead(t *testing.T) {
 		{Object{"log.2026-01-01", 1, ""}, true},
 		{Object{"export.part-0001", 1, "binary/octet-stream"}, true},
 		{Object{"x.bin", 1, "text/plain; charset=utf-8"}, true},
+		{Object{"x.v", 1, "application/problem+json"}, true},
+		{Object{"x.v", 1, "application/octet-stream"}, false},
+		{Object{"x", 1, "application/octet-stream"}, true},
 		{Object{"x", 1, "image/png"}, false},
 		{Object{"a.csv.gz", 1, ""}, false},
 		{Object{"a.zip", 1, ""}, false},
@@ -106,6 +109,7 @@ func TestWhatIsRead(t *testing.T) {
 		{Object{"film.mp4", 1, ""}, false},
 		{Object{"a.csv", 0, ""}, false},
 		{Object{"folder/", 1, ""}, false},
+		{Object{"a.csv", maxObject, ""}, true},
 		{Object{"a.csv", maxObject + 1, ""}, false},
 	} {
 		read, asked := reader(map[string]string{tt.object.Name: "x"})
@@ -135,7 +139,10 @@ func TestBinaryContentIsNotSearchedAndIsCleared(t *testing.T) {
 
 // A server that ignores the range must not make the sample larger.
 func TestTooMuchIsCutOff(t *testing.T) {
-	r := Sample(t.Context(), listing("a.csv"), func(context.Context, string, int) ([]byte, error) {
+	r := Sample(t.Context(), listing("a.csv"), func(_ context.Context, _ string, n int) ([]byte, error) {
+		if n != SampleSize {
+			t.Errorf("asked for %d bytes", n)
+		}
 		return []byte(strings.Repeat("x\n", SampleSize) + cards), nil
 	})
 	if len(r.Found) != 0 {
@@ -153,5 +160,43 @@ func TestACancelledScanStops(t *testing.T) {
 	})
 	if n != 1 || r.Failed != 1 {
 		t.Errorf("read %d, result %+v", n, r)
+	}
+}
+
+// "Nothing found" must not be said of a store where nothing was looked at.
+func TestAStoreOfUnreadableKindsWasNotScanned(t *testing.T) {
+	for _, tt := range []struct {
+		listed []Object
+		want   string
+	}{
+		{listing("a.parquet", "b.zip"), model.CVEScanSkipped},
+		{listing("binary"), model.CVEScanSkipped},
+		{listing("a.parquet", "notes.txt"), model.CVEScanOK},
+		{listing("a.parquet", "gone.txt"), model.CVEScanFailed},
+		{nil, model.CVEScanOK},
+	} {
+		read, _ := reader(map[string]string{"binary": "\x00\x01", "notes.txt": "nothing"})
+		b := model.NewBuilder()
+		b.Add(model.Node{ID: "store"})
+		Sample(t.Context(), tt.listed, read).Add(b, "store")
+		if n, _ := b.Node("store"); n.Properties[model.PropDataScan] != tt.want {
+			t.Errorf("%v: data_scan = %v, want %s", tt.listed, n.Properties[model.PropDataScan], tt.want)
+		}
+	}
+}
+
+func TestTheFirstErrorAndAShortNameAreKept(t *testing.T) {
+	long := strings.Repeat("n", 5000) + ".csv"
+	r := Sample(t.Context(), listing("a.csv", "b.csv", long), func(_ context.Context, name string, _ int) ([]byte, error) {
+		if name == long {
+			return []byte(cards), nil
+		}
+		return nil, errors.New(name)
+	})
+	if r.Failed != 2 || r.Err == nil || r.Err.Error() != "a.csv" {
+		t.Errorf("result = %+v", r)
+	}
+	if len(r.Found) != 1 || len(r.Found[0].Example) > maxName+3 {
+		t.Errorf("found = %+v", r.Found)
 	}
 }

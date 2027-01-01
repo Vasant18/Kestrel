@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -72,8 +73,30 @@ type result struct {
 
 func kestrel(t *testing.T, env map[string]string, args ...string) result {
 	t.Helper()
+	return kestrelIn(t, app{getenv: func(k string) string { return env[k] }}, args...)
+}
+
+// kestrelIn keeps every run away from the logins of whoever runs the tests: the
+// home directory is empty, and a command line tool of a provider is a failure.
+func kestrelIn(t *testing.T, a app, args ...string) result {
+	t.Helper()
 	var out, errs bytes.Buffer
-	a := app{stdout: &out, stderr: &errs, getenv: func(k string) string { return env[k] }}
+	a.stdout, a.stderr = &out, &errs
+	if a.stdin == nil {
+		a.stdin = strings.NewReader("")
+	}
+	if a.getenv == nil {
+		a.getenv = func(string) string { return "" }
+	}
+	if a.home == "" {
+		a.home = t.TempDir()
+	}
+	if a.exec == nil {
+		a.exec = func(_ context.Context, name string, _ ...string) ([]byte, error) {
+			t.Errorf("%v: ran %s", args, name)
+			return nil, errors.New("not here")
+		}
+	}
 	code := a.run(context.Background(), args)
 	return result{code, out.String(), errs.String()}
 }
@@ -110,7 +133,7 @@ func TestScanExitCodes(t *testing.T) {
 		code    int
 		says    string
 	}{
-		"nothing running":      {"", exitOK, "No containers were running"},
+		"nothing running":      {"", exitOK, "There was nothing there to check."},
 		"nothing but unjudged": {container(false), exitIncomplete, "not a clean result"},
 		"a finding":            {container(true), exitFindings, "TOXIC-003"},
 	} {
@@ -125,7 +148,7 @@ func TestScanExitCodes(t *testing.T) {
 
 func TestSecretValueReachesNoOutput(t *testing.T) {
 	host := fakeDocker(t, container(true))
-	for _, format := range []string{"table", "json", "sarif"} {
+	for _, format := range []string{"table", "json", "csv", "sarif"} {
 		url, sent := receiver(t, 200)
 		db := filepath.Join(t.TempDir(), "k.db")
 		got := kestrel(t, nil, "scan", "--skip-cve", "--db", db, "--docker-host", host,
@@ -133,7 +156,7 @@ func TestSecretValueReachesNoOutput(t *testing.T) {
 		if got.code != exitFindings || len(sent()) != 1 {
 			t.Fatalf("%s: exit %d, %d posts\n%s", format, got.code, len(sent()), got.stderr)
 		}
-		if format != "table" && !json.Valid([]byte(got.stdout)) {
+		if (format == "json" || format == "sarif") && !json.Valid([]byte(got.stdout)) {
 			t.Errorf("%s: not JSON:\n%s", format, got.stdout)
 		}
 		all := got.stdout + got.stderr + sent()[0]

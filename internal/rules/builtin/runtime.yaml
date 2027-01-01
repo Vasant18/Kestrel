@@ -1,0 +1,150 @@
+# Runtime rules for opened files, connections and a few more programs. They are
+# judged on kernel events by `kestrel watch`. RT-001 to RT-003 are in
+# docker.yaml.
+#
+# A program is matched by the name the kernel gives its process, which is cut at
+# 15 characters and can be changed by the process itself. not_binaries therefore
+# keeps ordinary use quiet and is not a control.
+runtime_rules:
+  - id: RT-010
+    severity: HIGH
+    title: "Password hash file opened"
+    event: file
+    match_paths: ["/etc/shadow", "/etc/gshadow"]
+    # Programs that have to read it to log somebody in or to manage accounts.
+    not_binaries: ["sshd", "su", "sudo", "login", "passwd", "chpasswd", "chage", "newusers",
+      "useradd", "usermod", "userdel", "groupadd", "groupmod", "groupdel", "adduser", "addgroup",
+      "deluser", "delgroup", "pwck", "grpck", "vipw", "chsh", "chfn", "unix_chkpwd", "cron", "crond",
+      "systemd", "systemd-sysuser"]
+
+  - id: RT-011
+    severity: HIGH
+    title: "SSH key file opened"
+    event: file
+    match_paths: ["/root/.ssh/id_rsa", "/root/.ssh/id_ed25519", "/root/.ssh/id_ecdsa",
+      "/root/.ssh/id_dsa", "/root/.ssh/authorized_keys", "/home/*/.ssh/id_rsa",
+      "/home/*/.ssh/id_ed25519", "/home/*/.ssh/id_ecdsa", "/home/*/.ssh/id_dsa",
+      "/home/*/.ssh/authorized_keys"]
+    not_binaries: ["ssh", "sshd", "ssh-agent", "ssh-add", "ssh-keygen", "scp", "sftp"]
+
+  - id: RT-012
+    severity: HIGH
+    title: "Cloud credential file opened by a command line tool"
+    event: file
+    match_paths: ["/root/.aws/credentials", "/root/.azure/msal_token_cache.json",
+      "/root/.azure/accessTokens.json", "/root/.azure/service_principal_entries.json",
+      "/root/.config/gcloud/application_default_credentials.json",
+      "/root/.config/gcloud/credentials.db", "/root/.config/gcloud/access_tokens.db",
+      "/root/.kube/config", "/root/.docker/config.json",
+      "/home/*/.aws/credentials", "/home/*/.azure/msal_token_cache.json",
+      "/home/*/.azure/accessTokens.json", "/home/*/.azure/service_principal_entries.json",
+      "/home/*/.config/gcloud/application_default_credentials.json",
+      "/home/*/.config/gcloud/credentials.db", "/home/*/.config/gcloud/access_tokens.db",
+      "/home/*/.kube/config", "/home/*/.docker/config.json"]
+    # Only tools that copy or show a file: the cloud tools and the SDKs read
+    # these all the time.
+    match_binaries: ["sh", "bash", "dash", "zsh", "ash", "cat", "head", "tail", "less", "more",
+      "grep", "awk", "sed", "cp", "tar", "base64", "xxd", "od", "strings", "curl", "wget", "nc", "ncat"]
+
+  - id: RT-013
+    severity: HIGH
+    title: "Service account token opened by a command line tool"
+    event: file
+    match_paths: ["/var/run/secrets/kubernetes.io/serviceaccount/token",
+      "/run/secrets/kubernetes.io/serviceaccount/token",
+      "/var/run/secrets/eks.amazonaws.com/serviceaccount/token",
+      "/var/run/secrets/azure/tokens/azure-identity-token"]
+    match_binaries: ["sh", "bash", "dash", "zsh", "ash", "cat", "head", "tail", "less", "more",
+      "grep", "awk", "sed", "cp", "tar", "base64", "xxd", "od", "strings", "curl", "wget", "nc", "ncat"]
+
+  # A connection to a socket file counts as opening it.
+  - id: RT-014
+    severity: HIGH
+    title: "Container runtime socket used from a container"
+    event: file
+    match_paths: ["/var/run/docker.sock", "/run/docker.sock", "/run/containerd/containerd.sock",
+      "/var/run/containerd/containerd.sock", "/run/crio/crio.sock", "/var/run/crio/crio.sock",
+      "/run/podman/podman.sock", "/var/run/podman/podman.sock"]
+    # The runtimes themselves, and tools whose purpose is to watch or route
+    # containers.
+    not_binaries: ["dockerd", "containerd", "containerd-shim", "crio", "kubelet", "cadvisor",
+      "traefik", "portainer", "watchtower", "promtail", "kestrel"]
+
+  - id: RT-015
+    severity: HIGH
+    title: "File that controls the host kernel opened"
+    event: file
+    match_paths: ["/proc/sys/kernel/core_pattern", "/proc/sys/kernel/modprobe",
+      "/proc/sysrq-trigger", "/proc/kcore", "/sys/kernel/uevent_helper"]
+
+  - id: RT-016
+    severity: HIGH
+    title: "Kernel module tool run in a container"
+    match_binaries: ["insmod", "modprobe", "rmmod"]
+
+  - id: RT-017
+    severity: HIGH
+    title: "Namespace tool run in a container"
+    match_binaries: ["nsenter", "unshare"]
+
+  - id: RT-018
+    severity: MEDIUM
+    title: "Program often used to open a remote shell"
+    match_binaries: ["telnet", "netcat", "nc.openbsd", "nc.traditional", "cryptcat", "mkfifo"]
+
+  # Port 80 only: on Google Cloud the same address also answers DNS.
+  - id: RT-020
+    severity: HIGH
+    title: "Cloud instance metadata asked by a shell or download tool"
+    event: connect
+    match_addresses: ["169.254.169.254/32", "fd00:ec2::254/128", "100.100.100.200/32"]
+    match_ports: [80]
+    match_binaries: ["sh", "bash", "dash", "zsh", "ash", "curl", "wget", "nc", "ncat", "socat"]
+
+  - id: RT-021
+    severity: MEDIUM
+    title: "Cloud instance metadata asked by a program that is not a cloud agent"
+    event: connect
+    match_addresses: ["169.254.169.254/32", "fd00:ec2::254/128", "100.100.100.200/32"]
+    match_ports: [80]
+    not_binaries: ["sh", "bash", "dash", "zsh", "ash", "curl", "wget", "nc", "ncat", "socat",
+      "cloud-init", "waagent", "google_guest_ag", "google_osconfig", "google_metadata",
+      "gke-metadata-se", "amazon-ssm-agen", "ssm-agent-worke", "ssm-document-wo", "amazon-cloudwat",
+      "aws-k8s-agent", "aws-cni", "aws-ebs-csi-dri", "aws-efs-csi-dri", "aws-cloud-contr",
+      "cloud-controlle", "cloud-node-mana", "azure-cloud-nod", "kubelet", "kube-proxy"]
+
+  # Public addresses only, so that a service of your own on one of these ports
+  # is not reported.
+  - id: RT-022
+    severity: MEDIUM
+    title: "Connection to a port that mining pools use"
+    event: connect
+    match_ports: [3333, 14433, 14444, 45560, 45700]
+    match_addresses: ["1.0.0.0/8", "2.0.0.0/7", "4.0.0.0/6", "8.0.0.0/7", "11.0.0.0/8",
+      "12.0.0.0/6", "16.0.0.0/4", "32.0.0.0/3", "64.0.0.0/3", "96.0.0.0/6", "100.0.0.0/10",
+      "100.128.0.0/9", "101.0.0.0/8", "102.0.0.0/7", "104.0.0.0/5", "112.0.0.0/5", "120.0.0.0/6",
+      "124.0.0.0/7", "126.0.0.0/8", "128.0.0.0/3", "160.0.0.0/5", "168.0.0.0/8", "169.0.0.0/9",
+      "169.128.0.0/10", "169.192.0.0/11", "169.224.0.0/12", "169.240.0.0/13", "169.248.0.0/14",
+      "169.252.0.0/15", "169.255.0.0/16", "170.0.0.0/7", "172.0.0.0/12", "172.32.0.0/11",
+      "172.64.0.0/10", "172.128.0.0/9", "173.0.0.0/8", "174.0.0.0/7", "176.0.0.0/4",
+      "192.0.0.0/9", "192.128.0.0/11", "192.160.0.0/13", "192.169.0.0/16", "192.170.0.0/15",
+      "192.172.0.0/14", "192.176.0.0/12", "192.192.0.0/10", "193.0.0.0/8", "194.0.0.0/7",
+      "196.0.0.0/6", "200.0.0.0/5", "208.0.0.0/4", "2000::/3"]
+
+  # A shell that talks to an address of your own network is often a script that
+  # waits for a database. One that talks to the internet is seldom that.
+  - id: RT-023
+    severity: CRITICAL
+    title: "Shell opened a connection to a public address"
+    event: connect
+    match_binaries: ["sh", "bash", "dash", "zsh", "ash"]
+    match_addresses: ["1.0.0.0/8", "2.0.0.0/7", "4.0.0.0/6", "8.0.0.0/7", "11.0.0.0/8",
+      "12.0.0.0/6", "16.0.0.0/4", "32.0.0.0/3", "64.0.0.0/3", "96.0.0.0/6", "100.0.0.0/10",
+      "100.128.0.0/9", "101.0.0.0/8", "102.0.0.0/7", "104.0.0.0/5", "112.0.0.0/5", "120.0.0.0/6",
+      "124.0.0.0/7", "126.0.0.0/8", "128.0.0.0/3", "160.0.0.0/5", "168.0.0.0/8", "169.0.0.0/9",
+      "169.128.0.0/10", "169.192.0.0/11", "169.224.0.0/12", "169.240.0.0/13", "169.248.0.0/14",
+      "169.252.0.0/15", "169.255.0.0/16", "170.0.0.0/7", "172.0.0.0/12", "172.32.0.0/11",
+      "172.64.0.0/10", "172.128.0.0/9", "173.0.0.0/8", "174.0.0.0/7", "176.0.0.0/4",
+      "192.0.0.0/9", "192.128.0.0/11", "192.160.0.0/13", "192.169.0.0/16", "192.170.0.0/15",
+      "192.172.0.0/14", "192.176.0.0/12", "192.192.0.0/10", "193.0.0.0/8", "194.0.0.0/7",
+      "196.0.0.0/6", "200.0.0.0/5", "208.0.0.0/4", "2000::/3"]

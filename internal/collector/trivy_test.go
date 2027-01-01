@@ -83,7 +83,7 @@ func TestTrivyAddsVulnerabilities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"image --format json --quiet --scanners vuln --image-src docker --disable-telemetry --skip-version-check --timeout 30m0s -- " + imageOne}
+	want := []string{"image --format json --debug --no-progress --scanners vuln --image-src docker --disable-telemetry --skip-version-check --timeout 30m0s -- " + imageOne}
 	if got := lines(t, calls); !slices.Equal(got, want) {
 		t.Errorf("calls = %q, want one run per image: %q", got, want)
 	}

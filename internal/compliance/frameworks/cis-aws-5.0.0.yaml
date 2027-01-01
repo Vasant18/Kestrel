@@ -1,0 +1,68 @@
+name: cis-aws-5.0.0
+title: "CIS AWS Foundations Benchmark 5.0.0"
+listed: complete
+note: "Control ids as the Prowler project lists this version; not checked against the CIS document. Descriptions are Kestrel's own."
+controls:
+  - {id: "1.1", text: "Account contacts are up to date", partial: true}
+  - {id: "1.2", text: "A security contact is set for the account"}
+  - {id: "1.3", text: "Root user has no access key", partial: true}
+  - {id: "1.4", text: "Root user signs in with MFA"}
+  - {id: "1.5", text: "Root user's MFA is a hardware device"}
+  - {id: "1.6", text: "Root user is not used for daily work", partial: true}
+  - {id: "1.7", text: "Password policy asks for 14 characters or more"}
+  - {id: "1.8", text: "Password policy stops old passwords being used again"}
+  - {id: "1.9", text: "Every user with a console password has MFA"}
+  - {id: "1.10", text: "No access key is made while a console user is first set up", partial: true}
+  - {id: "1.11", text: "Sign-ins and keys idle for 45 days are turned off"}
+  - {id: "1.12", text: "A user has at most one active access key"}
+  - {id: "1.13", text: "Access keys are replaced within 90 days"}
+  - {id: "1.14", text: "Users get rights through groups only"}
+  - {id: "1.15", text: "No attached policy allows every action on every resource", partial: true}
+  - {id: "1.16", text: "A role exists for working with the provider's support"}
+  - {id: "1.17", text: "Machines reach AWS through instance roles and not stored keys", partial: true}
+  - {id: "1.18", text: "Expired server certificates are removed from IAM"}
+  - {id: "1.19", text: "Access Analyzer for outside access is on in every region"}
+  - {id: "1.20", text: "Users come from a central identity provider", partial: true}
+  - {id: "1.21", text: "Full access to the browser shell is limited", partial: true}
+  - {id: "2.1.1", text: "Bucket policies refuse requests without TLS"}
+  - {id: "2.1.2", text: "Buckets ask for MFA before versions are deleted"}
+  - {id: "2.1.3", text: "Data in S3 is found, classified and protected", partial: true}
+  - {id: "2.1.4", text: "S3 public access is blocked"}
+  - {id: "2.2.1", text: "RDS instances are encrypted at rest"}
+  - {id: "2.2.2", text: "RDS instances take minor version upgrades by themselves"}
+  - {id: "2.2.3", text: "RDS instances have public access turned off"}
+  - {id: "2.2.4", text: "RDS instances run in more than one zone", partial: true}
+  - {id: "2.3.1", text: "EFS file systems are encrypted"}
+  - {id: "3.1", text: "A CloudTrail trail covers every region"}
+  - {id: "3.2", text: "CloudTrail signs its log files so changes show", partial: true}
+  - {id: "3.3", text: "AWS Config records in every region", partial: true}
+  - {id: "3.4", text: "Access to the trail's bucket is logged"}
+  - {id: "3.5", text: "Trail logs are encrypted with a KMS key", partial: true}
+  - {id: "3.6", text: "Customer KMS keys rotate"}
+  - {id: "3.7", text: "Every VPC has flow logs"}
+  - {id: "3.8", text: "Writes to S3 objects are logged"}
+  - {id: "3.9", text: "Reads of S3 objects are logged"}
+  - {id: "4.1", text: "Calls refused as not allowed raise an alarm", partial: true}
+  - {id: "4.2", text: "Console sign-in without MFA raises an alarm", partial: true}
+  - {id: "4.3", text: "Use of the root user raises an alarm", partial: true}
+  - {id: "4.4", text: "IAM policy changes raise an alarm", partial: true}
+  - {id: "4.5", text: "Changes to CloudTrail raise an alarm", partial: true}
+  - {id: "4.6", text: "Failed console sign-ins raise an alarm", partial: true}
+  - {id: "4.7", text: "Turning off or deleting a customer KMS key raises an alarm", partial: true}
+  - {id: "4.8", text: "Bucket policy changes raise an alarm", partial: true}
+  - {id: "4.9", text: "Changes to AWS Config raise an alarm", partial: true}
+  - {id: "4.10", text: "Security group changes raise an alarm", partial: true}
+  - {id: "4.11", text: "Network ACL changes raise an alarm", partial: true}
+  - {id: "4.12", text: "Network gateway changes raise an alarm", partial: true}
+  - {id: "4.13", text: "Route table changes raise an alarm", partial: true}
+  - {id: "4.14", text: "VPC changes raise an alarm", partial: true}
+  - {id: "4.15", text: "Organization changes raise an alarm", partial: true}
+  - {id: "4.16", text: "Security Hub is on"}
+  - {id: "5.1.1", text: "New EBS volumes are encrypted by default in every region"}
+  - {id: "5.1.2", text: "Windows file sharing ports are open only to trusted networks"}
+  - {id: "5.2", text: "Network ACLs do not open administration ports to any address", partial: true}
+  - {id: "5.3", text: "No security group opens administration ports to all of IPv4", partial: true}
+  - {id: "5.4", text: "No security group opens administration ports to all of IPv6", partial: true}
+  - {id: "5.5", text: "The default security group of each VPC lets nothing through"}
+  - {id: "5.6", text: "VPC peering routes reach no more than is needed", partial: true}
+  - {id: "5.7", text: "Instance metadata needs a session token (IMDSv2)"}

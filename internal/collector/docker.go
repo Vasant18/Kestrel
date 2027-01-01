@@ -8,6 +8,7 @@ import (
 	"net"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -94,21 +95,7 @@ func (d *Docker) host(ctx context.Context) (model.Source, error) {
 
 func inspectExposure(id string, data *dockerapi.Container) *container {
 	c := &container{data: data, id: id}
-	for port, bindings := range data.NetworkSettings.Ports {
-		for _, b := range bindings {
-			host := b.HostIP
-			if host == "" {
-				host = "0.0.0.0"
-			}
-			text := net.JoinHostPort(host, b.HostPort) + "->" + port
-			c.published = append(c.published, text)
-			if !loopback(b.HostIP) {
-				c.reachable = append(c.reachable, text)
-			}
-		}
-	}
-	slices.Sort(c.published)
-	slices.Sort(c.reachable)
+	c.published, c.reachable = publishedPorts(data.NetworkSettings.Ports)
 	switch {
 	case data.HostConfig.NetworkMode == "host":
 		c.exposed, c.reason = true, "host network: listening ports are not visible to Docker"
@@ -116,6 +103,57 @@ func inspectExposure(id string, data *dockerapi.Container) *container {
 		c.exposed, c.reason = true, "published beyond localhost: "+strings.Join(c.reachable, ", ")
 	}
 	return c
+}
+
+// publishedPorts lists all published ports and those published beyond this
+// machine. Ports that follow each other are one entry, as "docker ps" shows
+// them: a container can publish thousands.
+func publishedPorts(ports map[string][]dockerapi.PortBinding) (all, reachable []string) {
+	type binding struct {
+		address, protocol string
+		host, container   int
+	}
+	add := func(address, text string) {
+		all = append(all, text)
+		if !loopback(address) {
+			reachable = append(reachable, text)
+		}
+	}
+	var found []binding
+	for port, bindings := range ports {
+		number, protocol, _ := strings.Cut(port, "/")
+		container, err := strconv.Atoi(number)
+		for _, b := range bindings {
+			address := cmp.Or(b.HostIP, "0.0.0.0")
+			host, err2 := strconv.Atoi(b.HostPort)
+			if err != nil || err2 != nil {
+				add(address, net.JoinHostPort(address, b.HostPort)+"->"+port)
+				continue
+			}
+			found = append(found, binding{address, protocol, host, container})
+		}
+	}
+	slices.SortFunc(found, func(a, b binding) int {
+		return cmp.Or(cmp.Compare(a.address, b.address), cmp.Compare(a.protocol, b.protocol),
+			cmp.Compare(a.host, b.host), cmp.Compare(a.container, b.container))
+	})
+	for i := 0; i < len(found); {
+		first, n := found[i], 1
+		for i+n < len(found) && found[i+n] == (binding{first.address, first.protocol, first.host + n, first.container + n}) {
+			n++
+		}
+		run := func(from int) string {
+			if n == 1 {
+				return strconv.Itoa(from)
+			}
+			return fmt.Sprintf("%d-%d", from, from+n-1)
+		}
+		add(first.address, net.JoinHostPort(first.address, run(first.host))+"->"+run(first.container)+"/"+first.protocol)
+		i += n
+	}
+	slices.Sort(all)
+	slices.Sort(reachable)
+	return all, reachable
 }
 
 // loopback reports whether a binding address is reachable only from the host.

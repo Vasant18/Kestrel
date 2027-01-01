@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode"
 )
 
 const secret = "FwoGZXIvYXdzEBYaDExampleSessionToken"
@@ -266,9 +267,25 @@ func TestSameHost(t *testing.T) {
 		"https://management.azure.com:8443/x":                     false,
 		"https://a@management.azure.com/x":                        false,
 		":":                                                       false,
+		// The port that the scheme uses anyway names the same host.
+		"https://management.azure.com:443/x": true,
+		"https://management.azure.com:80/x":  false,
+		"https://evil.example:443/x":         false,
 	} {
 		if _, err := SameHost(base, link); (err == nil) != want {
 			t.Errorf("%s: %v", link, err)
+		}
+	}
+	// The link that is followed names the host as the first page did.
+	for _, tt := range [][3]string{
+		{"https://a.example/x", "https://a.example:443/y", "a.example"},
+		{"https://a.example:443/x", "https://a.example/y", "a.example"},
+		{"http://127.0.0.1:80/x", "http://127.0.0.1/y", "127.0.0.1"},
+		{"https://[2001:db8::1]/x", "https://[2001:db8::1]:443/y", "[2001:db8::1]"},
+	} {
+		base, _ := url.Parse(tt[0])
+		if u, err := SameHost(base, tt[1]); err != nil || u.Host != tt[2] {
+			t.Errorf("%s from %s: %v %v", tt[1], tt[0], u, err)
 		}
 	}
 }
@@ -320,5 +337,35 @@ func TestEachStopsWithItsContext(t *testing.T) {
 	})
 	if n.Load() > 5 {
 		t.Errorf("%d calls after the context ended", n.Load())
+	}
+}
+
+func TestErrorsHoldNoControlCharacters(t *testing.T) {
+	s := serve(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(403) })
+	c, _ := client(Options{Explain: func(int, http.Header, []byte) Problem {
+		return Problem{Code: "Denied\x1b[2J", Message: "no\x1b[2J\x07\u009b\u202e\u2028"}
+	}})
+	_, _, err := c.Do(t.Context(), "op", get(t, s.URL), sign)
+	unprintable := func(r rune) bool { return !unicode.IsPrint(r) }
+	if err == nil || strings.IndexFunc(err.Error(), unprintable) >= 0 {
+		t.Errorf("error = %q", err)
+	}
+}
+
+// A header, the query and a form are each hidden on their own.
+func TestEveryCredentialOfARequestIsHidden(t *testing.T) {
+	s := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(403)
+		b, _ := io.ReadAll(r.Body)
+		form, _ := url.ParseQuery(string(b))
+		io.WriteString(w, r.Header.Get("X-Api-Key")+" "+r.URL.Query().Get("access_token")+" "+form.Get("client_secret"))
+	})
+	c, _ := client(Options{Explain: func(_ int, _ http.Header, body []byte) Problem { return Problem{Message: string(body)} }})
+	r, _ := http.NewRequest("POST", s.URL+"/?access_token=query-"+secret, strings.NewReader("client_secret=form-"+secret))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("X-Api-Key", "header-"+secret)
+	_, _, err := c.Do(t.Context(), "op", r, nil)
+	if err == nil || !strings.Contains(err.Error(), "[hidden] [hidden] [hidden]") || strings.Contains(err.Error(), secret) {
+		t.Errorf("error = %v", err)
 	}
 }

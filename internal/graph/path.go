@@ -169,7 +169,8 @@ func (p *paths) weakness(n model.Node, h *rules.Has) (answer rules.Truth, missin
 
 // search goes breadth first from the starts through the legs and returns one
 // shortest way to each node where the last leg can end. A node in avoid is never
-// entered. It returns nil when the steps of the evaluation are used up.
+// entered, except that an account may also be where the way ends: what is kept
+// on it can open it. It returns nil when the steps of the evaluation are used up.
 func (p *paths) search(starts []*arrival, legs []leg, avoid string, limit certainty, seenLandings map[place]landing) []*arrival {
 	var ends []*arrival
 	seen := map[place]bool{}
@@ -186,11 +187,15 @@ func (p *paths) search(starts []*arrival, legs []leg, avoid string, limit certai
 			if p.steps--; p.steps < 0 {
 				return nil
 			}
-			if h.to == avoid || h.to == model.InternetID || !h.free && limit < conditional {
+			if h.to == model.InternetID || !h.free && limit < conditional {
+				continue
+			}
+			back := h.to == avoid
+			if back && (at.leg != len(legs)-1 || !p.isAccount(h.to)) {
 				continue
 			}
 			on := place{at.leg, at.hops + 1, h.to}
-			if on.hops < l.step.Hops && !seen[on] {
+			if !back && on.hops < l.step.Hops && !seen[on] {
 				seen[on] = true
 				queue = append(queue, &arrival{place: on, by: h.by, parent: at})
 			}
@@ -534,4 +539,9 @@ func (e *evaluator) cuts(p *paths) []Cut {
 	p.skip = link{}
 	slices.SortStableFunc(out, func(a, b Cut) int { return cmp.Compare(len(b.Findings), len(a.Findings)) })
 	return out[:min(maxCuts, len(out))]
+}
+
+func (p *paths) isAccount(id string) bool {
+	n, _ := p.g.Node(id)
+	return n.Type == model.NodeAccount
 }

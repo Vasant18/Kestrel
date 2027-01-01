@@ -57,7 +57,8 @@ func TestBlastRadius(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			e := &enricher{tags: blastRadius(tt.nodes, tt.edges)}
+			tags, _ := blastRadius(tt.nodes, tt.edges)
+			e := &enricher{tags: tags}
 			if got := e.radius(idA); !slices.Equal(got, tt.want) {
 				t.Errorf("got %v, want %v", got, tt.want)
 			}

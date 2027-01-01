@@ -1,0 +1,164 @@
+name: cis-azure-3.0.0
+title: "CIS Microsoft Azure Foundations Benchmark 3.0.0"
+listed: partial
+note: "Control ids as the Prowler project lists this version; its numbering has a gap, and it was not checked against the CIS document. Descriptions are Kestrel's own."
+controls:
+  - {id: "2.1.1", text: "Entra security defaults are on"}
+  - {id: "2.1.2", text: "Privileged users have MFA"}
+  - {id: "2.1.3", text: "Other users have MFA"}
+  - {id: "2.1.4", text: "Devices are not remembered to skip MFA"}
+  - {id: "2.2.1", text: "Trusted locations are defined", partial: true}
+  - {id: "2.2.2", text: "Sign-in from unwanted countries is blocked by policy", partial: true}
+  - {id: "2.2.3", text: "Device code sign-in is restricted by policy", partial: true}
+  - {id: "2.2.4", text: "A policy makes administrator groups use MFA"}
+  - {id: "2.2.5", text: "A policy makes all users use MFA"}
+  - {id: "2.2.6", text: "Risky sign-ins need MFA"}
+  - {id: "2.2.7", text: "The Azure management API needs MFA"}
+  - {id: "2.2.8", text: "Microsoft admin portals need MFA"}
+  - {id: "2.3", text: "Ordinary users can not create tenants"}
+  - {id: "2.4", text: "Guest users are reviewed regularly", partial: true}
+  - {id: "2.5", text: "Password reset needs two methods"}
+  - {id: "2.6", text: "Accounts lock after at most ten failed tries"}
+  - {id: "2.7", text: "A lockout lasts a minute or more"}
+  - {id: "2.8", text: "A list of banned passwords is enforced", partial: true}
+  - {id: "2.9", text: "Users confirm their recovery details again from time to time"}
+  - {id: "2.10", text: "Users are told when their password is reset"}
+  - {id: "2.11", text: "Administrators are told when another administrator resets a password"}
+  - {id: "2.12", text: "Users can not consent to applications"}
+  - {id: "2.13", text: "User consent is limited to verified publishers"}
+  - {id: "2.14", text: "Users can not register applications"}
+  - {id: "2.15", text: "Guests see only their own directory objects"}
+  - {id: "2.16", text: "Only chosen administrator roles may invite guests"}
+  - {id: "2.17", text: "The Entra admin center is closed to ordinary users"}
+  - {id: "2.18", text: "Group features of the access panel are limited"}
+  - {id: "2.19", text: "Users can not create security groups"}
+  - {id: "2.20", text: "Group owners can not approve members in My Groups"}
+  - {id: "2.21", text: "Users can not create Microsoft 365 groups"}
+  - {id: "2.22", text: "Registering or joining a device needs MFA"}
+  - {id: "2.23", text: "No custom role grants everything on a subscription"}
+  - {id: "2.24", text: "A custom role manages resource locks", partial: true}
+  - {id: "2.25", text: "Subscriptions can not move into or out of the tenant"}
+  - {id: "2.26", text: "Fewer than five users are global administrators"}
+  - {id: "3.1.1.1", text: "Log agent is installed on machines automatically"}
+  - {id: "3.1.1.2", text: "Defender for Cloud Apps is linked to Defender for Cloud"}
+  - {id: "3.1.3.1", text: "Defender for Servers is on"}
+  - {id: "3.1.3.2", text: "Defender checks machines for vulnerabilities"}
+  - {id: "3.1.3.3", text: "Defender checks endpoint protection"}
+  - {id: "3.1.3.4", text: "Defender scans machines without an agent"}
+  - {id: "3.1.3.5", text: "Defender watches file integrity"}
+  - {id: "3.1.4.1", text: "Defender for Containers is on"}
+  - {id: "3.1.4.2", text: "Defender finds Kubernetes clusters without an agent"}
+  - {id: "3.1.4.3", text: "Defender scans container images without an agent"}
+  - {id: "3.1.5.1", text: "Defender for Storage is on"}
+  - {id: "3.1.6.1", text: "Defender for App Service is on"}
+  - {id: "3.1.7.1", text: "Defender for Cosmos DB is on"}
+  - {id: "3.1.7.2", text: "Defender for open-source databases is on"}
+  - {id: "3.1.7.3", text: "Defender for Azure SQL databases is on"}
+  - {id: "3.1.7.4", text: "Defender for SQL Server on machines is on"}
+  - {id: "3.1.8.1", text: "Defender for Key Vault is on"}
+  - {id: "3.1.9.1", text: "Defender for Resource Manager is on"}
+  - {id: "3.1.10", text: "Defender reports no missing system updates"}
+  - {id: "3.1.11", text: "No policy of the cloud security benchmark is disabled"}
+  - {id: "3.1.12", text: "Security alerts go to subscription owners"}
+  - {id: "3.1.13", text: "A security contact address is set"}
+  - {id: "3.1.14", text: "High severity alerts are sent by mail"}
+  - {id: "3.1.15", text: "Defender watches the outside attack surface"}
+  - {id: "3.1.16", text: "Defender for DNS is on (retired plan)"}
+  - {id: "3.2.1", text: "Defender for IoT Hub is on"}
+  - {id: "3.3.1", text: "Keys in role-based vaults expire"}
+  - {id: "3.3.2", text: "Keys in access-policy vaults expire"}
+  - {id: "3.3.3", text: "Secrets in role-based vaults expire"}
+  - {id: "3.3.4", text: "Secrets in access-policy vaults expire"}
+  - {id: "3.3.5", text: "Key vaults have soft delete and purge protection"}
+  - {id: "3.3.6", text: "Key vaults use role-based access control"}
+  - {id: "3.3.7", text: "Key vaults are reached over private endpoints", partial: true}
+  - {id: "3.3.8", text: "Keys rotate automatically where the service allows it"}
+  - {id: "4.1", text: "Storage accounts require HTTPS"}
+  - {id: "4.2", text: "Storage accounts encrypt a second time at the infrastructure layer"}
+  - {id: "4.3", text: "Storage accounts remind of key rotation"}
+  - {id: "4.4", text: "Storage account keys are regenerated regularly"}
+  - {id: "4.5", text: "Shared access signatures expire within an hour", partial: true}
+  - {id: "4.6", text: "Storage accounts have public network access off", partial: true}
+  - {id: "4.7", text: "Storage accounts refuse networks that are not listed"}
+  - {id: "4.8", text: "Trusted Azure services may pass the storage firewall"}
+  - {id: "4.9", text: "Storage accounts are reached over private endpoints"}
+  - {id: "4.10", text: "Deleted blobs and containers can be recovered", partial: true}
+  - {id: "4.11", text: "Critical data is encrypted with a customer key", partial: true}
+  - {id: "4.12", text: "Queue reads, writes and deletes are logged"}
+  - {id: "4.13", text: "Blob reads, writes and deletes are logged"}
+  - {id: "4.14", text: "Table reads, writes and deletes are logged"}
+  - {id: "4.15", text: "Storage accounts require TLS 1.2"}
+  - {id: "4.16", text: "Replication into other tenants is off"}
+  - {id: "4.17", text: "Anonymous blob access is off"}
+  - {id: "5.1.1", text: "SQL server auditing is on"}
+  - {id: "5.1.2", text: "No SQL database admits every address"}
+  - {id: "5.1.3", text: "The SQL encryption protector is a customer key"}
+  - {id: "5.1.4", text: "SQL servers use Entra authentication"}
+  - {id: "5.1.5", text: "SQL databases are encrypted"}
+  - {id: "5.1.6", text: "SQL audit records are kept longer than 90 days"}
+  - {id: "5.1.7", text: "SQL servers have public network access off"}
+  - {id: "5.2.1", text: "PostgreSQL flexible servers require TLS"}
+  - {id: "5.2.2", text: "PostgreSQL logs checkpoints"}
+  - {id: "5.2.3", text: "PostgreSQL slows down repeated connection attempts"}
+  - {id: "5.2.4", text: "PostgreSQL keeps log files more than three days"}
+  - {id: "5.2.5", text: "PostgreSQL does not admit all Azure services"}
+  - {id: "5.2.6", text: "PostgreSQL single server logs connections"}
+  - {id: "5.2.7", text: "PostgreSQL single server logs disconnections"}
+  - {id: "5.2.8", text: "PostgreSQL single server encrypts a second time"}
+  - {id: "5.3.1", text: "MySQL flexible servers require TLS"}
+  - {id: "5.3.2", text: "MySQL flexible servers require TLS 1.2 or newer"}
+  - {id: "5.3.3", text: "MySQL audit logging is on"}
+  - {id: "5.3.4", text: "MySQL audit logging records connections"}
+  - {id: "5.4.1", text: "Cosmos DB admits selected networks only"}
+  - {id: "5.4.2", text: "Cosmos DB is reached over private endpoints where possible", partial: true}
+  - {id: "5.4.3", text: "Cosmos DB uses Entra sign-in and role-based access where possible", partial: true}
+  - {id: "6.1.1", text: "The subscription activity log has a diagnostic setting"}
+  - {id: "6.1.2", text: "The diagnostic setting exports the security categories"}
+  - {id: "6.1.3", text: "Storage for activity logs uses a customer key"}
+  - {id: "6.1.4", text: "Key vault access is logged"}
+  - {id: "6.1.5", text: "Network security group flow logs reach Log Analytics", partial: true}
+  - {id: "6.1.6", text: "App Service HTTP logs are on"}
+  - {id: "6.2.1", text: "Creating a policy assignment raises an alert", partial: true}
+  - {id: "6.2.2", text: "Deleting a policy assignment raises an alert", partial: true}
+  - {id: "6.2.3", text: "Writing a network security group raises an alert", partial: true}
+  - {id: "6.2.4", text: "Deleting a network security group raises an alert", partial: true}
+  - {id: "6.2.5", text: "Writing a security solution raises an alert", partial: true}
+  - {id: "6.2.6", text: "Deleting a security solution raises an alert", partial: true}
+  - {id: "6.2.7", text: "Writing a SQL firewall rule raises an alert", partial: true}
+  - {id: "6.2.8", text: "Deleting a SQL firewall rule raises an alert", partial: true}
+  - {id: "6.2.9", text: "Writing a public address raises an alert", partial: true}
+  - {id: "6.2.10", text: "Deleting a public address raises an alert", partial: true}
+  - {id: "6.3.1", text: "Application Insights is set up", partial: true}
+  - {id: "6.4", text: "Resource logs are on wherever a service has them", partial: true}
+  - {id: "6.5", text: "Services to be monitored do not use basic tiers", partial: true}
+  - {id: "7.1", text: "RDP from the internet is restricted"}
+  - {id: "7.2", text: "SSH from the internet is restricted"}
+  - {id: "7.3", text: "UDP from the internet is restricted", partial: true}
+  - {id: "7.4", text: "Web ports from the internet are restricted", partial: true}
+  - {id: "7.5", text: "Flow logs are kept longer than 90 days"}
+  - {id: "7.6", text: "Network Watcher is on in every region in use"}
+  - {id: "7.7", text: "Public addresses are reviewed regularly", partial: true}
+  - {id: "8.1", text: "A Bastion host exists"}
+  - {id: "8.2", text: "Machines use managed disks"}
+  - {id: "8.3", text: "Attached disks use customer keys"}
+  - {id: "8.4", text: "Unattached disks use customer keys"}
+  - {id: "8.5", text: "Disks can not be exported over every network"}
+  - {id: "8.6", text: "Exporting or uploading a disk needs Entra sign-in"}
+  - {id: "8.7", text: "Only approved machine extensions are installed", partial: true}
+  - {id: "8.8", text: "Machines have endpoint protection"}
+  - {id: "8.9", text: "Old VHD files are encrypted"}
+  - {id: "8.10", text: "Only identities with MFA can use privileged machines", partial: true}
+  - {id: "8.11", text: "Machines use Trusted Launch"}
+  - {id: "9.1", text: "Web apps require HTTPS"}
+  - {id: "9.2", text: "Web apps have platform authentication on"}
+  - {id: "9.3", text: "Plain FTP is off for web apps"}
+  - {id: "9.4", text: "Web apps require a current TLS version"}
+  - {id: "9.5", text: "Web apps have a managed identity"}
+  - {id: "9.6", text: "Basic authentication for publishing is off"}
+  - {id: "9.7", text: "PHP runtimes are supported versions"}
+  - {id: "9.8", text: "Python runtimes are supported versions"}
+  - {id: "9.9", text: "Java runtimes are supported versions"}
+  - {id: "9.10", text: "Web apps speak HTTP/2 where used"}
+  - {id: "9.11", text: "Application secrets are kept in Key Vault", partial: true}
+  - {id: "9.12", text: "Remote debugging is off"}
+  - {id: "10.1", text: "Critical resources have locks", partial: true}

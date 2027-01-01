@@ -30,7 +30,7 @@ var mayImport = map[string]string{
 	"sensor":     "model sanitize rules dockerapi",
 	"hub":        "model graph sanitize",
 	"notify":     "model sanitize",
-	"server":     "model graph compliance hub sanitize web",
+	"server":     "model graph compliance hub rules sanitize web",
 }
 
 // Third-party modules and the one package that may use each.

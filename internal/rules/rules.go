@@ -494,8 +494,9 @@ func (r *RuntimeRule) check() error {
 		}
 	}
 	for _, p := range r.MatchPaths {
-		if !cleanPath(p) || strings.Contains(strings.TrimSuffix(p, "*"), "*") {
-			return fmt.Errorf("match_paths: %q is not an absolute path that may end in *", p)
+		inner := strings.Split(strings.TrimSuffix(p, "*"), "/")
+		if !cleanPath(p) || slices.ContainsFunc(inner, func(s string) bool { return s != "*" && strings.Contains(s, "*") }) {
+			return fmt.Errorf("match_paths: %q is not an absolute path that may end in *, or have * for a whole directory name", p)
 		}
 	}
 	for _, p := range r.MatchPorts {
@@ -565,16 +566,29 @@ func (r *RuntimeRule) matches(e model.RuntimeEvent) bool {
 	return true
 }
 
-// matchPath compares an opened file with a rule. A relative name is all the
-// kernel gives for a file opened from its own directory, so only its last part
-// can be compared.
+// matchPath compares an opened file with a rule. A * at the end stands for
+// everything below, and one in the middle for one directory. A relative name is
+// all the kernel gives for a file opened from its own directory, so only its
+// last part can be compared.
 func matchPath(pattern, file string) bool {
 	if path.IsAbs(file) {
 		file = path.Clean(file)
-		if prefix, ok := strings.CutSuffix(pattern, "*"); ok {
-			return strings.HasPrefix(file, prefix)
+		for {
+			before, after, wild := strings.Cut(pattern, "*")
+			switch {
+			case !wild:
+				return file == pattern
+			case !strings.HasPrefix(file, before):
+				return false
+			case after == "":
+				return true
+			}
+			_, rest, ok := strings.Cut(file[len(before):], "/")
+			if !ok {
+				return false
+			}
+			pattern, file = after, "/"+rest
 		}
-		return file == pattern
 	}
 	last := path.Base(pattern)
 	return !strings.Contains(last, "*") && path.Base(file) == last

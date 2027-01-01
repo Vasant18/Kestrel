@@ -1,0 +1,258 @@
+# Code, images and hosts. A host's settings are judged only on a machine whose
+# files were read, and a repository's only where the code was scanned.
+posture_rules:
+  - id: CODE-001
+    severity: HIGH
+    category: supply-chain
+    title: "Infrastructure code has a serious misconfiguration"
+    why: "What is deployed from it starts out with the weakness."
+    resource: CODE_ISSUE
+    provider: code
+    where:
+      - {property: category, is: infrastructure}
+      - {property: severity, in: [CRITICAL, HIGH]}
+    fix: "Change the resource in the file named, as the check says, and deploy again."
+    controls: {iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: CODE-002
+    severity: MEDIUM
+    category: supply-chain
+    title: "Infrastructure code has a misconfiguration"
+    resource: CODE_ISSUE
+    provider: code
+    where:
+      - {property: category, is: infrastructure}
+      - {property: severity, is: MEDIUM}
+    fix: "Change the resource in the file named, as the check says."
+    controls: {iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: CODE-003
+    severity: HIGH
+    category: kubernetes
+    title: "Kubernetes manifest has a serious misconfiguration"
+    why: "A pod made from it starts out with the weakness."
+    resource: CODE_ISSUE
+    provider: code
+    where:
+      - {property: category, is: kubernetes}
+      - {property: severity, in: [CRITICAL, HIGH]}
+    fix: "Tighten the manifest named, usually its securityContext, and apply it again."
+    controls: {iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: CODE-004
+    severity: MEDIUM
+    category: kubernetes
+    title: "Kubernetes manifest has a misconfiguration"
+    resource: CODE_ISSUE
+    provider: code
+    where:
+      - {property: category, is: kubernetes}
+      - {property: severity, is: MEDIUM}
+    fix: "Change the manifest named, as the check says."
+    controls: {iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: CODE-005
+    severity: HIGH
+    category: container
+    title: "Dockerfile has a serious misconfiguration"
+    why: "Every image built from it has the weakness."
+    resource: CODE_ISSUE
+    provider: code
+    where:
+      - {property: category, is: dockerfile}
+      - {property: severity, in: [CRITICAL, HIGH]}
+    fix: "Change the Dockerfile as the check says and build the image again."
+    controls: {iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: CODE-006
+    severity: MEDIUM
+    category: container
+    title: "Dockerfile has a misconfiguration"
+    resource: CODE_ISSUE
+    provider: code
+    where:
+      - {property: category, is: dockerfile}
+      - {property: severity, is: MEDIUM}
+    fix: "Change the Dockerfile as the check says."
+    controls: {iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: CODE-007
+    severity: LOW
+    category: supply-chain
+    title: "Code departs from a hardening practice"
+    resource: CODE_ISSUE
+    provider: code
+    where:
+      - {property: severity, in: [LOW, UNKNOWN]}
+    fix: "Change the file named as the check says, or record an exception."
+
+  - id: CODE-008
+    severity: HIGH
+    category: secrets
+    title: "Secret is written in the repository"
+    why: "Everyone who has ever had a copy of the code has it."
+    resource: SECRET
+    provider: code
+    where:
+      - {property: provider, is: code}
+    fix: "Turn the secret off and make a new one. Removing it from the file is not enough, because the history keeps it."
+
+  - id: CODE-009
+    severity: HIGH
+    category: supply-chain
+    title: "Repository depends on packages with critical vulnerabilities"
+    resource: REPOSITORY
+    provider: code
+    where:
+      - {property: critical_cves, at_least: 1}
+    fix: "Update the packages in the lock files to the fixed versions."
+
+  - id: CODE-010
+    severity: MEDIUM
+    category: supply-chain
+    title: "Repository depends on packages with high vulnerabilities"
+    resource: REPOSITORY
+    provider: code
+    where:
+      - {property: high_cves, at_least: 1}
+    fix: "Update the packages in the lock files to the fixed versions."
+
+  - id: CODE-011
+    severity: LOW
+    category: supply-chain
+    title: "Comments in the code turn scanner checks off"
+    why: "What they switch off is reported by nobody."
+    resource: REPOSITORY
+    provider: code
+    where:
+      - {property: suppressed_checks, is: true}
+    fix: "Remove the ignore comments, and record what is accepted as an exception with a reason."
+
+  - id: CODE-012
+    severity: MEDIUM
+    category: supply-chain
+    title: "Terraform module is fetched without a fixed version"
+    why: "Whoever controls the module can change what the next run builds."
+    resource: REPOSITORY
+    provider: code
+    where:
+      - {property: unpinned_modules, is: true}
+    fix: "Give every remote module a version, or a ref that names a commit."
+
+  - id: IMG-001
+    severity: LOW
+    category: container
+    title: "Image is built to run as root"
+    why: "Unless whoever runs it names another user, a break-in starts with root inside the container."
+    resource: IMAGE
+    applies:
+      - {property: cve_scan, in: [ok, failed]}
+    where:
+      - {property: is_root, is: true}
+    fix: "End the Dockerfile with a USER that is not root."
+    controls: {soc2: ["CC6.1", "CC6.8"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: IMG-002
+    severity: HIGH
+    category: secrets
+    title: "Image carries a secret in its variables"
+    why: "Anyone who can pull the image can read it."
+    resource: SECRET
+    provider: image
+    where:
+      - {property: provider, is: image}
+    fix: "Turn the secret off, build the image without it, and give it to the container when it runs."
+
+  - id: IMG-003
+    severity: MEDIUM
+    category: container
+    title: "Image is built on an operating system past end of life"
+    why: "Vulnerabilities found now are not fixed."
+    resource: IMAGE
+    applies:
+      - {property: cve_scan, in: [ok, failed]}
+    where:
+      - {property: end_of_life, is: true}
+    fix: "Build on a supported release of the base image."
+
+  - id: HOST-001
+    severity: MEDIUM
+    category: compute
+    title: "SSH server lets root sign in"
+    why: "A guessed or stolen root credential gives the machine in one step, and the log does not say who it was."
+    resource: MACHINE
+    provider: host
+    where:
+      - {property: ssh_root_login, is: true}
+    fix: "Set PermitRootLogin no, or prohibit-password, and sign in as a user who may use sudo."
+    controls: {soc2: ["CC6.1"], iso-27001-2022: ["A.8.9"], nist-csf-2.0: ["PR.PS-01"]}
+
+  - id: HOST-002
+    severity: MEDIUM
+    category: compute
+    title: "SSH server accepts a password alone"
+    why: "Passwords can be guessed and reused."
+    resource: MACHINE
+    provider: host
+    where:
+      - {property: ssh_password_auth, is: true}
+    fix: "Set PasswordAuthentication no and KbdInteractiveAuthentication no, and sign in with keys."
+    controls: {soc2: ["CC6.1"], iso-27001-2022: ["A.8.5"], nist-csf-2.0: ["PR.AA-03"]}
+
+  - id: HOST-003
+    severity: HIGH
+    category: identity
+    title: "Password hashes are open to others than root"
+    why: "Who can read the file can crack the passwords, and who can write it can set them."
+    resource: MACHINE
+    provider: host
+    where:
+      - {property: shadow_open, is: true}
+    fix: "Set /etc/shadow to mode 0640 or stricter, owned by root."
+    controls: {pci-dss-4.0: ["7.2.1"], soc2: ["CC6.3"], iso-27001-2022: ["A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: HOST-004
+    severity: HIGH
+    category: identity
+    title: "Sudo rules can be changed by others than root"
+    why: "Who can write them can make themselves root."
+    resource: MACHINE
+    provider: host
+    where:
+      - {property: sudoers_open, is: true}
+    fix: "Set /etc/sudoers and the files in /etc/sudoers.d to mode 0440, owned by root."
+    controls: {pci-dss-4.0: ["7.2.1"], soc2: ["CC6.3"], iso-27001-2022: ["A.8.2"], nist-csf-2.0: ["PR.AA-05"]}
+
+  - id: HOST-005
+    severity: MEDIUM
+    category: compute
+    title: "Updates are not installed automatically"
+    why: "A known vulnerability stays until somebody remembers the machine."
+    resource: MACHINE
+    provider: host
+    where:
+      - {property: auto_update, is: false}
+    fix: "Turn on unattended-upgrades or dnf-automatic, or record an exception where updates are applied another way."
+
+  - id: HOST-006
+    severity: LOW
+    category: network
+    title: "No firewall of the machine is set to start"
+    why: "Every listening service is then open to whatever the network around it lets through."
+    resource: MACHINE
+    provider: host
+    where:
+      - {property: host_firewall, is: false}
+    fix: "Enable ufw, firewalld or nftables, or record an exception where the network is filtered outside."
+    controls: {soc2: ["CC6.6"], iso-27001-2022: ["A.8.20"], nist-csf-2.0: ["PR.IR-01"]}
+
+  - id: HOST-007
+    severity: HIGH
+    category: compute
+    title: "Operating system is past end of life"
+    why: "Vulnerabilities found now are not fixed."
+    resource: MACHINE
+    provider: host
+    where:
+      - {property: end_of_life, is: true}
+    fix: "Move to a supported release of the operating system."

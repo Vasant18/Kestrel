@@ -98,7 +98,7 @@ func TestTerminalNeverCallsAnIncompleteScanClean(t *testing.T) {
 		if err := (&Terminal{W: &b, Complete: complete}).SendFindings(context.Background(), nil); err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.Contains(b.String(), "No toxic combinations found."); got != complete {
+		if got := strings.Contains(b.String(), "Nothing found."); got != complete {
 			t.Errorf("complete=%v:\n%s", complete, b.String())
 		}
 	}
@@ -273,5 +273,31 @@ func TestAlertWithoutBlastRadiusSaysNone(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "blast radius: none\n") {
 		t.Errorf("%q", out.String())
+	}
+}
+
+func TestAConnectionIsNotAFile(t *testing.T) {
+	for address, want := range map[string]string{
+		"192.0.2.7":              "address: 192.0.2.7:4444",
+		"2001:db8::1":            "address: [2001:db8::1]:4444",
+		"\x1b[2J\u202e192.0.2.7": "192.0.2.7:4444",
+	} {
+		a := hostileAlert()
+		a.Event.Kind, a.Event.Address, a.Event.Port = model.EventConnect, address, 4444
+		var b bytes.Buffer
+		if err := (&Terminal{W: &b}).SendAlert(context.Background(), a); err != nil {
+			t.Fatal(err)
+		}
+		w, bodies := receiver(t, nil)
+		w.kind = kindSlack
+		if err := w.SendAlert(context.Background(), a); err != nil {
+			t.Fatal(err)
+		}
+		for _, out := range []string{b.String(), chatText(t, bodies()[0], "text")} {
+			assertPrintable(t, out)
+			if !strings.Contains(out, want) || strings.Contains(out, "file: ") {
+				t.Errorf("want %q in:\n%s", want, out)
+			}
+		}
 	}
 }
